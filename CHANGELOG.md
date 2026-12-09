@@ -7,6 +7,10 @@
   vault_dance. `make verify` checks the pinned version instead of a fixed
   2.2.1; `make probe` records the version it measured.
 - Vault Enterprise 2.2.2 (was 2.2.1), upgraded with `make upgrade`.
+- A Stats page: what happened (the evidence store) and how Vault is doing
+  (`/v1/sys/metrics` on every node, read without a token), in hand-drawn
+  SVG charts with a table view each. Vault's listeners allow
+  unauthenticated metrics and emit usage gauges every minute.
 
 ## 0.2.0 (2026-12-09)
 

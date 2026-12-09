@@ -55,6 +55,8 @@ services:
       ISSUER_KEY_FILE: /run/secrets/issuer/signing.pem
       APPROLE_DIR: /run/secrets/approle/payments-batch
       MAILBOX_DIR: /run/secrets/mailbox
+      MAILBOX_WANT: door=${VID_ENVELOPES_DOOR},street=${VID_ENVELOPES_STREET},once=${VID_ENVELOPES_ONCE}
+      VAULT_SEAL_NODE: https://vault-s:8200
       AUDIT_LOGS: vault-1=/audit/vault-1/audit.log,vault-2=/audit/vault-2/audit.log,vault-3=/audit/vault-3/audit.log
       PG_LOG: /pglog/postgresql.json
       EVIDENCE_DB: /data/evidence.db

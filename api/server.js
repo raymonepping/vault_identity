@@ -17,10 +17,11 @@
 //   GET  /api/secrets                 labels, the database role, credentials issued
 //   GET  /api/raw/:id                 one source record, as read
 //   GET  /api/overview                the four questions of input/01.md
+//   GET  /api/stats                   what happened (evidence) and how Vault is doing (sys/metrics)
 import http from 'node:http';
 import { readFileSync } from 'node:fs';
 import pg from 'pg';
-import { call, ns, VaultError, VAULT_NODES, nodeHealth, tokenPresent, consoleToken } from './lib/vault.js';
+import { call, ns, VaultError, VAULT_NODES, nodeHealth, nodeMetrics, tokenPresent, consoleToken } from './lib/vault.js';
 import * as session from './lib/session.js';
 import { createRate } from './lib/rate.js';
 import { openStore } from './lib/store.js';
@@ -29,6 +30,8 @@ import { investigate, secretResponse, RULES } from './lib/correlate.js';
 import { createIssuer, IssuerError } from './lib/issuer.js';
 import { createCases, CaseError } from './lib/cases.js';
 import { createMailbox } from './lib/mailbox.js';
+import { createSampler } from './lib/metrics.js';
+import { evidenceStats } from './lib/stats.js';
 
 const PORT = Number(process.env.PORT || 3000);
 const MAX_BODY = 16 * 1024;
@@ -91,6 +94,16 @@ const policyText = (name) => cached(`policy:${name}`, 60_000, async () => (await
 const registry = (name) => cached(`agent:${name}`, 30_000, () => consoleRead(`agent-registry/registration/display-name/${name}`));
 
 const mailbox = createMailbox(process.env.MAILBOX_DIR || '/run/secrets/mailbox');
+// What Ansible keeps in the mailbox per kind (config/defaults.conf), for the Stats page.
+const MAILBOX_WANT = Object.fromEntries(String(process.env.MAILBOX_WANT || 'door=6,street=2,once=2').split(',').map((kv) => kv.split('=')).map(([k, v]) => [k, Number(v)]));
+// Vault's own telemetry (prompt 11): every node, vault-s included, every 5 s;
+// one summary per 10 s interval, 15 minutes kept in memory.
+const SEAL_NODE = process.env.VAULT_SEAL_NODE || 'https://vault-s:8200';
+const sampler = createSampler({
+  nodes: [...VAULT_NODES, SEAL_NODE].map((addr) => ({ name: addr.replace(/^https?:\/\/([^:/]+).*/, '$1'), addr })),
+  fetchMetrics: nodeMetrics,
+});
+const STATS_RUNS = 100; // shortcut: the evidence half investigates the newest 100 runs on each read; raise with a cache if runs grow
 const runner = createCases({
   cases, call, ns, consoleToken, issuer, store, entityIdOf,
   newPgClient: (o) => new pg.Client(o),
@@ -292,6 +305,34 @@ const routes = {
     return { kv, database_role: role ? { db_name: role.db_name, default_ttl: role.default_ttl, max_ttl: role.max_ttl } : null, credentials: issued };
   },
 
+  'GET /api/stats': async (req) => {
+    sessions.get(req);
+    const ents = await entities().catch(() => ({}));
+    const answers = store.secretResponses().map((f) => ({
+      at: f.at, outcome: f.data.error ? 'denied' : 'allowed', reason: f.data.error_code || null,
+      who: whoOf(f.data, ents) || 'unknown (no identity in the record)', flow: f.data.flow,
+    }));
+    const runs = store.runs(STATS_RUNS);
+    const invs = [];
+    for (const run of runs) {
+      const kase = kaseOf(run.case_id);
+      if (!kase) continue;
+      const inv = investigate({ run, kase, facts: store.runFacts(run, secretResponse), readable: readable(), windowSeconds: WINDOW });
+      invs.push({ chain: inv.chain, door: inv.door });
+      // A knock refused at the door is one of Vault's answers too.
+      for (const a of inv.door?.attempts || []) {
+        if (!a.ok && a.error) answers.push({ at: a.at, outcome: 'refused', reason: a.error, who: inv.door.knocker.name ? `${inv.door.knocker.name} (AppRole)` : 'an unnamed AppRole caller', flow: 'workload' });
+      }
+    }
+    const evidence = evidenceStats({
+      answers, invs, windowSeconds: WINDOW,
+      runs: runs.map((r) => ({ case_id: r.case_id, title: kaseOf(r.case_id)?.title || `case ${r.case_id}`, outcome: r.outcome })),
+      credentials: store.credentials().map(({ fact, ended, sessions }) => ({ at: fact.at, ended, sessions })),
+      mailbox: { have: mailbox.counts(), want: MAILBOX_WANT },
+    });
+    return { evidence, runs_considered: runs.length, runs_cap: STATS_RUNS, vault: { series: sampler.series(), status: sampler.status(), usage: sampler.usage(), sampled_every_s: 5, window_s: 900 } };
+  },
+
   'GET /api/overview': async (req) => {
     sessions.get(req);
     const ents = await entities().catch(() => ({}));
@@ -409,6 +450,8 @@ if (process.env.NODE_ENV !== 'test') {
   server.listen(PORT, () => console.log(`[identity-api] listening on :${PORT}, Vault ${VAULT_NODES.join(' ')}`));
   renewConsole();
   setInterval(renewConsole, 3_600_000).unref();
+  sampler.poll();
+  setInterval(() => sampler.poll(), 5_000).unref();
   // Files every second; lease lookups every tenth cycle (each lookup is a
   // Vault request too).
   let n = 0;

@@ -65,6 +65,8 @@ section_vault() {
     s=$(vault_json 2>/dev/null || echo '{}')
     check "$node initialized and unsealed" jq -e '.initialized and (.sealed | not)' <<<"$s"
     check "$node runs $want (the pin)" jq -e --arg v "$want" '.version == $v' <<<"$s"
+    # Prompt 11: the Stats page reads every node's metrics without a token.
+    check "$node serves /v1/sys/metrics without a token" bash -c "curl -sf --cacert '$VAULT_CACERT' '$VAULT_ADDR/v1/sys/metrics' | jq -e '.Gauges | length > 0'"
   done
   vault_node vault-s
   check "vault-s is Shamir-sealed" jq -e '.type == "shamir"' <<<"$(vault_json 2>/dev/null || echo '{}')"

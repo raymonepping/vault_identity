@@ -129,6 +129,11 @@ export function openStore(file = process.env.EVIDENCE_DB || '/data/evidence.db')
       return r ? { ...r, steps: JSON.parse(r.steps) } : null;
     },
     // The latest run of each case, without its steps (the Cases page).
+    // Every run, newest first, at most `limit` (the Stats page, prompt 11).
+    runs(limit) {
+      return db.prepare('SELECT id, case_id, principal, correlation_id, started_at, finished_at, outcome, steps FROM run ORDER BY started_at DESC LIMIT ?').all(limit)
+        .map((r) => ({ ...r, steps: r.steps ? JSON.parse(r.steps) : [] }));
+    },
     latestRuns() {
       return db.prepare(`SELECT id, case_id, principal, correlation_id, started_at, finished_at, outcome FROM run r
         WHERE started_at = (SELECT MAX(started_at) FROM run x WHERE x.case_id = r.case_id)`).all();

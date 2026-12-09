@@ -46,6 +46,16 @@ vault_identity adds or decides on top of it.
   knock with its actor, an opened or shut pill, and the HMAC fingerprint
   (first 8 hex, mono) so two knocks with one envelope match on screen. The
   Cases page shows the mailbox level in a faint blue note.
+- **Charts (Stats).** Hand-drawn SVG and CSS, no chart library, by the
+  dataviz method: palettes validated on the glass card surface
+  (`web/src/styles/charts.css` names the checks), one colour per node
+  (vault-1, vault-2, vault-3, vault-s) that never changes, outcomes in the
+  order allowed, refused at the door, denied, evidence states in their pill
+  colours. Bars at most 24 px with a 4 px rounded data end and 2 px gaps;
+  2 px lines with ringed end dots; a hairline solid grid. A legend for two
+  or more series, a tooltip on hover and on keyboard focus, and a "Show the
+  numbers" table under every chart, so no value needs a tooltip or colour.
+  SVG is drawn at the card's real width so axis text keeps its size.
 - **Every fact opens its record.** The access story is a numbered sequence;
   each line opens the raw source record in a drawer, exactly as read.
 - **Copy.** Plain verbs, sentence case, no all-caps eyebrows written by hand,
@@ -62,13 +72,16 @@ vault_identity adds or decides on top of it.
 | Identities | `#/identities` | Entities, their doors (aliases), Agent Registry owner and ceiling, the AppRole role |
 | Secrets | `#/secrets` | KV labels (declared), the database role, every credential issued with its sessions and lease state |
 | Timeline | `#/timeline` | Every fact, newest first, filter by source, cursor paging |
+| Stats | `#/stats` | What happened (the evidence store: answers over time, who asked, why Vault said no, credentials, the door, evidence strength per link, runs per case) and how Vault is doing (`/v1/sys/metrics` per node: requests, request time, Raft commit time, audit write time, response codes, tokens created, live tokens by policy) |
 
 ## Verification
 
-`make test-ui` (Playwright, 28 tests): axe WCAG 2.1 AA with zero violations
+`make test-ui` (Playwright, 33 tests): axe WCAG 2.1 AA with zero violations
 on every page at 1440x900 and 390x844 and on the signed-out form, TLS and
 CSP, no KV value in any bundle or in `/api/cases`, a foreign-origin write and
 a run with parameters refused, cases 1, 6, 7 and 9 run from the UI with
 the states the brief expects (case 9 waits out its window), and the door:
-the mailbox level and cases 11, 12 and 13.
+the mailbox level and cases 11, 12 and 13, and the Stats page (a refusal
+in Vault's words, telemetry from every node with its table view, a tooltip
+on keyboard focus).
 `make screenshots` refreshes `docs/screenshots/`.

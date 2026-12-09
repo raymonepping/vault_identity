@@ -33,6 +33,18 @@ labelled stage step). Vault sees four distinct identities, and the console
 labels whose credential made each call. In production each principal runs in
 its own process with its own credential; nothing here suggests otherwise.
 
+## Vault's metrics without a token (prompt 11)
+
+Each node's listener sets `telemetry { unauthenticated_metrics_access =
+true }`, so `/v1/sys/metrics` answers without a token: request counts and
+times, Raft, audit write times, response codes, token counts by policy and
+entity counts by namespace. No secret, token or value is in it, but it does
+describe the cluster, and anyone who reaches a node's port can read it (the
+ports listen on 127.0.0.1 and on `vid-internal`). The console's Stats page
+needs no new token this way. In production metrics go to a collector over
+an authenticated path or a separate listener. `make verify` checks that
+every node serves them.
+
 ## The mailbox (prompt 10)
 
 Ansible (`ansible/roles/mailbox`) keeps wrapped secret ids for

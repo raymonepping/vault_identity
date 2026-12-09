@@ -1,0 +1,105 @@
+/* charts.css: the Stats page (prompt 11). Every chart colour is a token here,
+   validated with the dataviz skill's validate_palette.js on the glass card
+   surface (#f5f7fa, light):
+   - categorical, one per node (vault-1, vault-2, vault-3, vault-s): adjacent
+     CVD >= 11.8, normal >= 23.8; three of four sit below 3:1 on the surface,
+     so every chart has a legend and a table view (the relief rule);
+   - outcomes in stack order allowed, refused, denied: all pairs pass
+     (worst CVD 8.0, green against red, never adjacent in a stack);
+   - evidence states, in stack order: adjacent CVD >= 17.3. */
+:root {
+  --viz-1: #257de0;
+  --viz-2: #f47230;
+  --viz-3: #00b894;
+  --viz-4: #f2a600;
+  --viz-allowed: var(--vg-hue-green);
+  --viz-refused: #f2a600;
+  --viz-denied: var(--vg-hue-red);
+  --viz-confirmed: var(--vg-hue-green);
+  --viz-correlated: var(--vg-hue-blue);
+  --viz-partial: #f2a600;
+  --viz-unmatched: var(--vg-hue-red);
+  --viz-unknown: var(--vg-hue-indigo);
+  --viz-na: var(--vg-hue-slate);
+  --viz-grid: color-mix(in srgb, var(--vg-text-primary) 9%, transparent);
+  --viz-surface: #f5f7fa;
+}
+
+.stats-section-h { margin: 8px 2px 0; font-size: 15px; font-weight: 650; color: var(--vg-text-primary); }
+.stats-section-sub { margin: 0 2px; font-size: 12.5px; color: var(--vg-text-muted); max-width: 900px; }
+.viz-card { min-width: 0; }
+.viz-empty { margin: 0; }
+.viz-wrap { position: relative; }
+.viz-wrap svg { display: block; width: 100%; height: auto; overflow: visible; }
+
+/* Grid and axes: hairline, solid, recessive. */
+.viz-grid line, .viz-base { stroke: var(--viz-grid); stroke-width: 1; shape-rendering: crispEdges; }
+.viz-base { stroke: color-mix(in srgb, var(--vg-text-primary) 18%, transparent); }
+.viz-grid text, .viz-axis-x { fill: var(--vg-text-muted); font-size: 11px; font-variant-numeric: tabular-nums; font-family: var(--font-sans, inherit); }
+
+/* Marks */
+.viz-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.viz-dot { stroke: var(--viz-surface); stroke-width: 2; }
+.viz-cross { stroke: color-mix(in srgb, var(--vg-text-primary) 40%, transparent); stroke-width: 1; }
+.viz-hit { fill: transparent; }
+.viz-col { outline: none; }
+.viz-col:hover path, .viz-col:hover rect:not(.viz-hit), .viz-col:focus-visible path, .viz-col:focus-visible rect:not(.viz-hit) { filter: brightness(1.1); }
+.viz-col:focus-visible .viz-hit { fill: color-mix(in srgb, var(--vg-action-primary) 8%, transparent); }
+.viz-wrap svg:focus-visible { outline: 2px solid var(--vg-action-primary); outline-offset: 4px; border-radius: 6px; }
+
+/* Legend: the mark beside the text, never coloured text. */
+.viz-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12.5px; color: var(--vg-text-secondary); }
+.viz-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.viz-legend__value { color: var(--vg-text-primary); font-variant-numeric: tabular-nums; }
+.viz-key { display: inline-block; background: var(--c); flex: none; }
+.viz-key--rect { width: 10px; height: 10px; border-radius: 3px; }
+.viz-key--line { width: 14px; height: 2px; border-radius: 1px; }
+
+/* Tooltip: the value leads, the series name follows. */
+.viz-tip {
+  position: absolute; z-index: 5; pointer-events: none; transform: translate(-50%, -6px);
+  min-width: 140px; padding: 8px 10px; border-radius: 10px; font-size: 12px;
+  background: var(--vg-bg-elevated); border: 1px solid var(--vg-border-subtle); box-shadow: var(--vg-shadow-md);
+  color: var(--vg-text-secondary);
+}
+.viz-tip__title { font-size: 11.5px; color: var(--vg-text-muted); margin-bottom: 4px; }
+.viz-tip__row { display: grid; grid-template-columns: 14px auto 1fr; gap: 8px; align-items: center; }
+.viz-tip__row strong { color: var(--vg-text-primary); font-variant-numeric: tabular-nums; }
+
+/* Horizontal bars */
+.viz-hbars { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.viz-hbars li { display: grid; grid-template-columns: minmax(110px, 38%) minmax(0, 1fr); gap: 10px; align-items: center; border-radius: 6px; outline: none; padding: 1px 2px; }
+.viz-hbars li:hover, .viz-hbars li:focus-visible { background: color-mix(in srgb, var(--vg-action-primary) 6%, transparent); }
+.viz-hbars li:focus-visible { box-shadow: 0 0 0 2px var(--vg-action-primary); }
+.viz-hbars__label { font-size: 12.5px; color: var(--vg-text-secondary); overflow-wrap: anywhere; }
+.viz-hbars__track { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.viz-hbars__bar { display: flex; gap: 2px; height: 14px; min-width: 2px; }
+.viz-hbars__seg { display: block; height: 100%; min-width: 2px; }
+.viz-hbars__seg:last-child { border-radius: 0 4px 4px 0; }
+.viz-hbars__value { font-size: 12px; color: var(--vg-text-primary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Segmented bar (one whole) and meters */
+.viz-seg { display: flex; gap: 2px; height: 18px; }
+.viz-seg > span { display: block; min-width: 3px; }
+.viz-seg > span:first-child { border-radius: 4px 0 0 4px; }
+.viz-seg > span:last-child { border-radius: 0 4px 4px 0; }
+.viz-seg > span:only-child { border-radius: 4px; }
+.viz-seg__empty { flex: 1; background: var(--viz-grid); border-radius: 4px; }
+.viz-meter { display: grid; grid-template-columns: 70px minmax(0, 1fr) auto; gap: 10px; align-items: center; font-size: 12.5px; color: var(--vg-text-secondary); }
+.viz-meter__track { display: block; height: 10px; border-radius: 5px; background: color-mix(in srgb, var(--c) 18%, transparent); overflow: hidden; }
+.viz-meter__fill { display: block; height: 100%; background: var(--c); border-radius: 5px; }
+.viz-meter__value { color: var(--vg-text-primary); font-variant-numeric: tabular-nums; }
+.viz-meters { display: flex; flex-direction: column; gap: 8px; }
+
+/* Table view */
+.viz-table summary { cursor: pointer; font-size: 12.5px; color: var(--vg-action-primary); width: max-content; }
+.viz-table summary:focus-visible { outline: 2px solid var(--vg-action-primary); outline-offset: 2px; border-radius: 4px; }
+.viz-table .vg-table-wrap { margin-top: 8px; }
+
+/* Node status */
+.node-state { display: inline-flex; align-items: center; gap: 6px; }
+
+@media (max-width: 640px) {
+  .viz-hbars li { grid-template-columns: 1fr; gap: 4px; }
+  .viz-meter { grid-template-columns: 56px minmax(0, 1fr) auto; }
+}

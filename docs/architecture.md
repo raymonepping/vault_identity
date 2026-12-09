@@ -54,6 +54,17 @@ network vid-internal                              every Vault listener: TLS 1.3,
    that joined it and the facts it rests on
    ([evidence-model.md](evidence-model.md)).
 
+## Statistics
+
+The Stats page (`#/stats`, `GET /api/stats`) has two sources, kept apart.
+**What happened** is counted from the evidence store by `api/lib/stats.js`
+(pure): Vault's recorded answers, the newest 100 runs and their
+investigations, the credentials, the mailbox. **How Vault is doing** is
+Vault's own telemetry: `api/lib/metrics.js` reads `/v1/sys/metrics` on
+vault-1 to vault-3 and vault-s every 5 s without a token, keeps one summary
+per 10 s interval for 15 minutes in memory, and keeps the usage gauges
+(tokens by policy, entities by namespace), which Vault emits once a minute.
+
 ## Phases
 
 `scripts/phases.txt` is the only list: seal-up, seal-init, vault-seal,

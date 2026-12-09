@@ -154,6 +154,15 @@ export async function call(
   };
 }
 
+// One node's in-memory metrics (prompt 11): the listener allows them without
+// a token (unauthenticated_metrics_access). Throws when the node does not
+// answer 200, so the sampler can mark it unreachable.
+export async function nodeMetrics(addr) {
+  const { res, text } = await fetchWithTimeout(`${addr}/v1/sys/metrics`, { method: "GET" }, 4_000);
+  if (res.status !== 200) throw new Error(`sys/metrics answered ${res.status}`);
+  return JSON.parse(text);
+}
+
 // Unauthenticated sys/health of one node.
 export async function nodeHealth(addr) {
   try {

@@ -2,7 +2,7 @@
 // topbar, the pages as hash routes, left/right arrows between pages, ? for the
 // shortcuts, and the "Vault said" drawer with every API answer this page got.
 import { useCallback, useEffect, useState } from 'react';
-import { Telescope, PlayCircle, SearchCheck, Fingerprint, KeyRound, History, ScrollText, LogOut, UserRound, ExternalLink, PanelLeftClose, PanelLeftOpen, Keyboard } from 'lucide-react';
+import { Telescope, PlayCircle, SearchCheck, Fingerprint, KeyRound, History, ChartColumn, ScrollText, LogOut, UserRound, ExternalLink, PanelLeftClose, PanelLeftOpen, Keyboard } from 'lucide-react';
 import { call } from './api.js';
 import { useResource, useRoute, useVaultLog } from './hooks.js';
 import { AuthContext, Drawer, tidy } from './components/ui.jsx';
@@ -13,6 +13,7 @@ import Investigation from './pages/Investigation.jsx';
 import Identities from './pages/Identities.jsx';
 import Secrets from './pages/Secrets.jsx';
 import Timeline from './pages/Timeline.jsx';
+import Stats from './pages/Stats.jsx';
 
 export const PAGES = [
   { id: 'overview', label: 'Overview', title: 'Who used the secret?', icon: Telescope, Page: Overview },
@@ -21,6 +22,7 @@ export const PAGES = [
   { id: 'identities', label: 'Identities', title: 'Identities', icon: Fingerprint, Page: Identities },
   { id: 'secrets', label: 'Secrets', title: 'Secrets and credentials', icon: KeyRound, Page: Secrets },
   { id: 'timeline', label: 'Timeline', title: 'Timeline', icon: History, Page: Timeline },
+  { id: 'stats', label: 'Stats', title: 'Statistics', icon: ChartColumn, Page: Stats },
 ];
 
 function Brand() {

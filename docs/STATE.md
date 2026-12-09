@@ -303,3 +303,40 @@ step-down, vault-1, vault-s unsealed, pin moved). Afterwards on 2.2.2+ent:
 `make verify` 79/0, `make probe` 78/78 (the probe now writes the running
 version into `docs/capabilities.md`; it said a fixed 2.2.1), `make test-ui`
 28/28. Every measured answer of 2.2.1 held on 2.2.2.
+
+## Prompt 11: Stats (2026-12-09)
+
+Spec `prompts/11_stats.md` (private). The user asked for a Stats tab with
+"all of them, in nice graphs" and chose both halves.
+
+- Vault: every listener has `telemetry { unauthenticated_metrics_access =
+  true }`; top-level `telemetry { disable_hostname = true, usage_gauge_period
+  = "1m" }`. Applied with `make down && make up`. Measured on 2.2.2: the JSON
+  in-memory sink returns only the current 10 s interval; requests are
+  `vault.core.handle_request` (Samples), codes
+  `vault.core.response_status_code` (Counters, label `code`), Raft
+  `vault.raft.commitTime` and `vault.raft.apply`, audit
+  `vault.audit.log_request`, tokens `vault.token.creation` (label
+  `auth_method`); `vault.expire.num_leases` only on the active node and
+  vault-s; the usage gauges (`vault.token.count.by_policy`,
+  `vault.identity.entity.count`) only on the active node and only in the
+  interval of their minute.
+- API: `lib/metrics.js` (summarize, sampler: one summary per interval, the
+  newest read wins, 15 minutes, the last usage gauges per node),
+  `lib/stats.js` (evidence stats, pure), `store.runs(limit)`,
+  `vault.nodeMetrics`, `GET /api/stats` (the newest 100 runs, a `shortcut:`
+  comment). Compose passes `MAILBOX_WANT` and `VAULT_SEAL_NODE`.
+- Console: `#/stats`, `components/charts.jsx` (stacked columns, horizontal
+  bars, segmented bar, meter, lines; hand-drawn SVG at the card's real
+  width), `styles/charts.css` (palette validated with the dataviz script:
+  categorical adjacent CVD >= 11.8; outcomes all pairs pass, worst 8.0;
+  states adjacent >= 17.3).
+- Learned: the first screenshot showed 20 px axis text on the wide chart (a
+  scaled viewBox): charts now measure their width. The usage-gauge chart
+  was empty most of the time (emitted once a minute): the sampler keeps the
+  last emission. The e2e setup and teardown reset the stage, so the
+  evidence half is empty after `make test-ui`.
+- Results: unit tests 10 + 95 (+ web 3); `make test-ui` 33/33 (axe 0 on
+  Stats, desktop and phone); `make verify` 83/0 (209 s; the first run lost
+  its rehearsal when the VM fell 735 s behind; clock-sync, rerun green);
+  `make lint` clean.

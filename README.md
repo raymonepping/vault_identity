@@ -112,12 +112,12 @@ make upgrade VERSION=2.2.2-ent   # rolling upgrade, then make verify
 
 | Command | What it proves |
 | --- | --- |
-| `make verify` | 79 checks: the cluster, the platform, the stage, PostgreSQL (TLS only), the app, the console, the token boundary, drift, idempotency, a secret scan and `make rehearsal` |
+| `make verify` | 83 checks: the cluster, the platform, the stage, PostgreSQL (TLS only), the app, the console, the token boundary, drift, idempotency, a secret scan and `make rehearsal` |
 | `make rehearsal` | 74 checks through the console: all fourteen cases with their chain states, and every way they must fail |
 | `make boundary` | 64 checks: each tool token, Noor, the workload and the console token may do their job and nothing else; Ansible is refused an unwrapped secret id |
-| `make test-ui` | 28 Playwright tests: cases from the UI, axe WCAG 2.1 AA on every page (desktop and phone), TLS and CSP |
+| `make test-ui` | 33 Playwright tests: cases and the Stats page from the UI, axe WCAG 2.1 AA on every page (desktop and phone), TLS and CSP |
 | `make probe` | 78 cases in a scratch namespace: what the running Vault (2.2.2 since 2026-12-09) and PostgreSQL 17 actually do |
-| `make test-unit`, `make lint` | unit tests (89) and static checks, no stack needed |
+| `make test-unit`, `make lint` | unit tests (105) and static checks, no stack needed |
 
 ## Ports (127.0.0.1)
 

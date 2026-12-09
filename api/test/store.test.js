@@ -172,3 +172,10 @@ test('runFacts: a refused knock brings the last earlier successful login with th
   const others = facts.filter((f) => f.correlation_id !== corr);
   assert.deepEqual(others.map((f) => f.at), ['2026-12-09T12:00:00.000Z']);
 });
+
+test('runs(limit): every run, newest first, bounded', () => {
+  const s = openStore(':memory:');
+  for (let i = 0; i < 5; i++) s.saveRun({ id: `run-1-0000000${i}`, case_id: i % 2 ? 1 : 2, principal: 'p', correlation_id: `run-1-0000000${i}`, started_at: `2026-12-09T14:0${i}:00.000Z`, steps: [] });
+  assert.deepEqual(s.runs(3).map((r) => r.id), ['run-1-00000004', 'run-1-00000003', 'run-1-00000002']);
+  assert.equal(s.runs(100).length, 5);
+});
