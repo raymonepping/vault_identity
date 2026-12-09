@@ -27,7 +27,7 @@ endef
 .PHONY: help check clock-sync status ps volumes network ports-check compose-config env-init license license-status license-features \
 	gen-certs certs-reissue certs-status trust-root untrust-root \
 	lab phases seal-up seal-init vault-seal seal-tokens vault-up bootstrap data-up data-down vault-platform data people stage mailbox app-up validate \
-	unseal vault-down vault-status vault-stepdown vault-login seal-token-status seal-token-rotate root-regen root-revoke \
+	unseal vault-down vault-status vault-stepdown update upgrade vault-login seal-token-status seal-token-rotate root-regen root-revoke \
 	people-copy-password tf-plan-all boundary idempotency drift secret-scan \
 	cases-check stage-reset probe rehearsal show-ready \
 	app-build app-down app-rebuild open \
@@ -204,6 +204,12 @@ vault-status: ## Every node: container, init, seal, HA role, Raft index, version
 
 vault-stepdown: ## (changes state) Ask the active node to step down; another voter takes over
 	$(call run,vault-stepdown.sh)
+
+update: ## Is there a newer Vault Enterprise build than the pinned one? (read-only)
+	$(call run,vault-update.sh)
+
+upgrade: ## (changes state) Rolling upgrade: gate, backup, followers, leader, vault-s last, then re-pin: make upgrade VERSION=2.2.2-ent
+	$(call run,vault-upgrade.sh $(VERSION))
 
 vault-login: ## Print the export line that points your shell at a node: make vault-login NODE=vault-1 [TOKEN=ansible-platform]
 	$(call run,vault-login.sh $(or $(NODE),vault-1) $(or $(TOKEN),ansible-platform))

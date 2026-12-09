@@ -104,6 +104,8 @@ make show-ready        # five minutes before a talk: up, fresh stage, verify
 make stage-reset CONFIRM=yes   # after a rehearsal: credentials revoked, mailbox full, evidence store emptied
 make mailbox           # top up payments-batch's envelopes (each knock takes one)
 make doctor            # what is wrong, and which command fixes it
+make update            # is there a newer Vault Enterprise build? (read-only)
+make upgrade VERSION=2.2.2-ent   # rolling upgrade, then make verify
 ```
 
 ## Checks
@@ -114,7 +116,7 @@ make doctor            # what is wrong, and which command fixes it
 | `make rehearsal` | 74 checks through the console: all fourteen cases with their chain states, and every way they must fail |
 | `make boundary` | 64 checks: each tool token, Noor, the workload and the console token may do their job and nothing else; Ansible is refused an unwrapped secret id |
 | `make test-ui` | 28 Playwright tests: cases from the UI, axe WCAG 2.1 AA on every page (desktop and phone), TLS and CSP |
-| `make probe` | 78 cases in a scratch namespace: what Vault 2.2.1 and PostgreSQL 17 actually do |
+| `make probe` | 78 cases in a scratch namespace: what the running Vault (2.2.2 since 2026-12-09) and PostgreSQL 17 actually do |
 | `make test-unit`, `make lint` | unit tests (89) and static checks, no stack needed |
 
 ## Ports (127.0.0.1)

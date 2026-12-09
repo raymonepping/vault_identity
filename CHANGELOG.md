@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- `make update` (is there a newer Vault Enterprise build?) and `make
+  upgrade VERSION=` (gate, backup, rolling upgrade, re-pin), from
+  vault_dance. `make verify` checks the pinned version instead of a fixed
+  2.2.1; `make probe` records the version it measured.
+- Vault Enterprise 2.2.2 (was 2.2.1), upgraded with `make upgrade`.
+
 ## 0.2.0 (2026-12-09)
 
 - Knock knock: a chapter before the secret. Ansible (the doorman) gets

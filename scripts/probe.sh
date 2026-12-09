@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/probe.sh (make probe): measure what Vault 2.2.1 and PostgreSQL 17
+# scripts/probe.sh (make probe): measure what Vault and PostgreSQL 17
 # actually do before anything is built on it (prompt 03, questions Q1 to Q9
 # of prompts/00_brief.md). Scratch only: one namespace probe-<epoch> with its
 # own userpass, kv, database mount, policies, entities, OAuth profile and
@@ -27,6 +27,8 @@ T=$(cat "$VID_STATE/tokens/probe" 2>/dev/null) || die "probe: no probe token (.s
 vault_active
 api "$T" GET auth/token/lookup-self
 [ "$ST" = 200 ] || die "probe: the probe token is not accepted (expired after 4h?): HTTP $ST $ERR"
+# The version this run measures (make upgrade moves it).
+VAULT_VERSION=$(vault_json | jq -r '.version')
 note() { printf -- '- %s\n' "$*" >>"$NOTES"; }
 EPOCH=$(date +%s)
 NS="probe-$EPOCH"
@@ -498,7 +500,7 @@ mkdir -p "$BUILD_DIR/probe"
 
 # Capabilities (measured)
 
-What Vault Enterprise 2.2.1 and PostgreSQL 17.11 actually do for this lab,
+What Vault Enterprise $VAULT_VERSION and PostgreSQL 17.11 actually do for this lab,
 measured by \`make probe\` (\`scripts/probe.sh\`) in a scratch namespace on
 $(date -u +%Y-%m-%d) in ${took}s: $pass rows matched, $fail did not. The
 design of prompts 04 to 06 and 10 follows this table, not the docs. Answers are

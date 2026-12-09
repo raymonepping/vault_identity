@@ -54,13 +54,17 @@ section_podman() {
 section_vault() {
   echo "vault"
   check "listener certificate chains to the lab CA" openssl verify -CAfile vault-tls/ca-chain.pem vault-tls/vault.crt
-  local node s
+  local node s want
+  # The pin decides (make upgrade moves it), never a fixed version.
+  want=$(vid_conf VAULT_ENT_IMAGE)
+  want=${want##*:}
+  want="${want%-ent}+ent"
   for node in vault-s $VID_CLUSTER_NODES; do
     check "$(vault_container "$node") healthy" healthy "$(vault_container "$node")"
     vault_node "$node"
     s=$(vault_json 2>/dev/null || echo '{}')
     check "$node initialized and unsealed" jq -e '.initialized and (.sealed | not)' <<<"$s"
-    check "$node runs 2.2.1+ent" jq -e '.version == "2.2.1+ent"' <<<"$s"
+    check "$node runs $want (the pin)" jq -e --arg v "$want" '.version == $v' <<<"$s"
   done
   vault_node vault-s
   check "vault-s is Shamir-sealed" jq -e '.type == "shamir"' <<<"$(vault_json 2>/dev/null || echo '{}')"

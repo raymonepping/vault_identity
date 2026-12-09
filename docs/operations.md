@@ -59,6 +59,29 @@ is then revoked. To change one: `make root-regen CLUSTER=vault`, then
 young lab with nothing to keep, `make clean-slate` and `make lab` do the
 same without a root token.
 
+## Upgrading Vault Enterprise
+
+`make update` asks Docker Hub whether a newer `X.Y.Z-ent` with an arm64
+image exists, or whether the pinned tag was rebuilt. It changes nothing.
+
+`make upgrade VERSION=X.Y.Z-ent` (from vault_dance):
+
+1. refuses a downgrade (Raft data is not downgrade-safe) and asks
+   `CONFIRM=yes` for a minor or major jump;
+2. pulls the image and checks it is arm64;
+3. gate: a throwaway dev-mode container (`vid-upgrade_gate`, no network)
+   must report the version and a licence that still lists Namespaces and
+   Agentic IAM; `GATE_ONLY=1` stops here;
+4. `make backup`;
+5. vault-1 to vault-3 one at a time, followers first, each back unsealed on
+   the new version with three voters; the leader steps down and goes last;
+6. vault-s last, unsealed with the saved key;
+7. re-pins `VAULT_ENT_IMAGE` in `config/defaults.conf`.
+
+Then `make clock-sync && make verify && make probe && make test-ui`. A
+failed node stops the run with the command that puts it back on the pinned
+image; a finished upgrade is undone only by restoring a backup.
+
 ## Backup and starting over
 
 - `make backup`: Raft snapshots of vault-s and the cluster, a consistent copy

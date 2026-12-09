@@ -281,3 +281,25 @@ change by rebuilding from nothing (no root token).
   `make boundary` 64; `make tf-plan-all` no changes; `make verify` 79/0
   (198 s); `make test-ui` 28/28. Backup before the rebuild:
   `backups/20261209T130633Z`.
+
+## Upgrades: make update and make upgrade (2026-12-09)
+
+From vault_dance (`scripts/vault-update.sh`, `scripts/vault-upgrade.sh`),
+without its ceremony, plugin and HSM steps. The gate differs: a throwaway
+dev-mode container on the candidate (no network, in memory, its root token
+on stdin only) must report the version and a licence that lists Namespaces
+and Agentic IAM. A same-tag upgrade (a rebuilt image) recreates every node;
+vault_dance skips nodes that already report the version. `make verify`
+reads the version from the pin (it checked a fixed `2.2.1+ent`).
+
+Validated: `make update` (2.2.2-ent is out, patch), the guards (no version,
+a downgrade, a minor jump without `CONFIRM=yes`), `GATE_ONLY=1 make upgrade
+VERSION=2.2.2-ent` (gate passed; gate container removed; pin unchanged),
+shellcheck.
+
+Then, at the user's request, `make upgrade VERSION=2.2.2-ent` on the lab:
+48 s (gate passed, backup `backups/20261209T141737Z`, vault-2, vault-3,
+step-down, vault-1, vault-s unsealed, pin moved). Afterwards on 2.2.2+ent:
+`make verify` 79/0, `make probe` 78/78 (the probe now writes the running
+version into `docs/capabilities.md`; it said a fixed 2.2.1), `make test-ui`
+28/28. Every measured answer of 2.2.1 held on 2.2.2.
