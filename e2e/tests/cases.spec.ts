@@ -49,6 +49,37 @@ test('case 9 after its window: Unmatched, worded precisely', async ({ page }) =>
   await expect(link(page, 'Used')).toContainText('no matching connection observed');
 });
 
+// ── The door (prompt 10) ─────────────────────────────────────────────────────
+test('the mailbox level is on the cases page', async ({ page }) => {
+  await page.goto('/#/cases');
+  await expect(page.locator('#g-door').locator('..').locator('..')).toContainText(/Mailbox: \d+ door, \d+ street, \d+ once/);
+});
+
+test('case 11: payments-batch knocks, gets in and uses its credential', async ({ page }) => {
+  await run(page, 11);
+  await expect(link(page, 'Knocked')).toContainText('Confirmed');
+  await expect(link(page, 'Knocked')).toContainText('payments-batch logged in');
+  await expect(link(page, 'Used')).toContainText('Correlated');
+});
+
+test('case 12: already opened; the same envelope (R6), nothing past the door', async ({ page }) => {
+  await run(page, 12);
+  await expect(link(page, 'Knocked')).toContainText('Correlated');
+  await expect(link(page, 'Knocked')).toContainText('rule R6');
+  await expect(link(page, 'Requested')).toContainText('not applicable');
+  await expect(page.locator('.vg-hero')).toContainText('Vault kept the door shut');
+  const door = page.locator('#door-h').locator('..').locator('..');
+  await expect(door).toContainText('the neighbour (stage step)');
+  await expect(door.locator('.door-fp').first()).toHaveText(/^[0-9a-f]{8}$/);
+});
+
+test('case 13: the audit keeps the reason HMAC\'d; the page shows what the caller was told, labelled', async ({ page }) => {
+  await run(page, 13);
+  await expect(page.locator('.vg-hero')).toContainText('Vault kept the door shut');
+  await expect(page.locator('.vg-hero')).toContainText('payments-batch was told: source address');
+  await expect(page.locator('.vg-hero')).toContainText('unauthorized through CIDR restrictions');
+});
+
 test('signed out: the console asks for Noor', async ({ browser }) => {
   const ctx = await browser.newContext({ storageState: { cookies: [], origins: [] } });
   const page = await ctx.newPage();

@@ -405,6 +405,89 @@ expiry_entries=$(for n in vault-1 vault-2 vault-3; do podman exec "$(vault_conta
 row P29 Q9 "audit entries for the expiry itself (sys/leases paths, 25 s window)" "recorded" "$expiry_entries (only the probe's own lookup)" yes
 row P29 Q8 "the expired role in pg_roles" "recorded" "$(printf "select count(*) from pg_roles where rolname = '%s';\n" "$USHORT" | psql_admin) role(s)" yes
 
+# ── Q10: the door (prompt 10): wrapped secret ids, the mailbox, the knocks ────
+# A doorman token that may only receive wrapped secret ids (min_wrapping_ttl),
+# as vid-ansible-platform. The visitor unwraps with the wrapping token itself.
+api "$T" POST "$NS/sys/auth/probe-approle" '{"type":"approle"}'
+api "$T" POST "$NS/auth/probe-approle/role/knock" '{"token_ttl":60,"token_policies":["default"]}'
+api "$T" GET "$NS/auth/probe-approle/role/knock/role-id"
+RID=$(jq -r '.data.role_id' <<<"$BODY")
+pol probe-doorman 'path "auth/probe-approle/role/knock/secret-id" {
+  capabilities = ["update"]
+  min_wrapping_ttl = "1s"
+  max_wrapping_ttl = "24h"
+}'
+api "$T" POST "$NS/auth/token/create" '{"policies":["probe-doorman"],"ttl":"10m"}'
+DOOR=$(jq -r '.auth.client_token' <<<"$BODY")
+WRAP="X-Vault-Wrap-TTL: 120"
+door_corr() { printf 'X-Correlation-Id: probe-%s-%s' "$EPOCH" "$1"; }
+# mint <name> <body>: a wrapped secret id; the wrapping token to $WORK/<name>.wrap.
+mint() {
+  api "$DOOR" POST "$NS/auth/probe-approle/role/knock/secret-id" "$2" "$WRAP"
+  jq -r '.wrap_info.token // empty' <<<"$BODY" >"$WORK/$1.wrap"
+}
+# login_with <corr> <secret id file>: an AppRole login; the secret id from a file.
+login_with() {
+  api - POST "$NS/auth/probe-approle/login" "$(jq -n --arg r "$RID" --rawfile s "$2" '{role_id: $r, secret_id: ($s | rtrimstr("\n"))}')" "$(door_corr "$1")"
+}
+
+api "$DOOR" POST "$NS/auth/probe-approle/role/knock/secret-id" '{}'
+expect P60 Q10 "doorman asks for a secret id without X-Vault-Wrap-TTL" "refused" '4[0-9][0-9]'
+mint env '{"metadata":"{\"envelope\":\"door\"}"}'
+expect P61 Q10 "doorman asks with X-Vault-Wrap-TTL: 120" "200, wrap_info only" 200 '.wrap_info.token and .wrap_info.creation_path and (.data == null)'
+note "P61 wrap_info.creation_path: $(jq -r '.wrap_info.creation_path' <<<"$BODY"); wrap_info has: $(jq -c '.wrap_info | keys' <<<"$BODY")."
+api - POST "$NS/sys/wrapping/lookup" "$(jq -n --rawfile t "$WORK/env.wrap" '{token: ($t | rtrimstr("\n"))}')"
+expect P62 Q10 "sys/wrapping/lookup with no token (envelope in the body)" "recorded" '[0-9]+'
+note "P62 lookup without a token: HTTP $ST; data keys: $(jq -c '.data | keys? // null' <<<"$BODY")."
+api "$DOOR" POST "$NS/sys/wrapping/lookup" "$(jq -n --rawfile t "$WORK/env.wrap" '{token: ($t | rtrimstr("\n"))}')"
+expect P62 Q10 "sys/wrapping/lookup with the doorman token" "200, creation_path" 200 '.data.creation_path'
+api "$(cat "$WORK/env.wrap")" POST "$NS/sys/wrapping/lookup" '{}' "$(door_corr look)"
+expect P62 Q10 "sys/wrapping/lookup with the envelope as X-Vault-Token" "recorded" '[0-9]+'
+note "P62 lookup with the envelope as its own token: HTTP $ST${ERR:+: $ERR}."
+api "$(cat "$WORK/env.wrap")" POST "$NS/sys/wrapping/unwrap" '{}' "$(door_corr unwrap1)"
+jq -r '.data.secret_id // empty' <<<"$BODY" >"$WORK/env.sid"
+expect P63 Q10 "unwrap with the envelope as X-Vault-Token (first)" "200, secret_id" 200 '.data.secret_id'
+api "$(cat "$WORK/env.wrap")" POST "$NS/sys/wrapping/unwrap" '{}' "$(door_corr unwrap2)"
+expect P64 Q10 "unwrap the same envelope again" "refused" '4[0-9][0-9]'
+api - POST "$NS/sys/wrapping/lookup" "$(jq -n --rawfile t "$WORK/env.wrap" '{token: ($t | rtrimstr("\n"))}')"
+expect P65 Q10 "lookup after the unwrap" "refused" '4[0-9][0-9]'
+
+login_with ok1 "$WORK/env.sid"
+expect P66 Q10 "login with the unwrapped secret id" "200" 200 '.auth.client_token'
+mint street '{"cidr_list":["192.0.2.0/24"]}'
+api "$(cat "$WORK/street.wrap")" POST "$NS/sys/wrapping/unwrap" '{}'
+jq -r '.data.secret_id // empty' <<<"$BODY" >"$WORK/street.sid"
+login_with street "$WORK/street.sid"
+expect P66 Q10 "login with a secret id bound to 192.0.2.0/24" "refused" '4[0-9][0-9]'
+mint once '{"num_uses":1}'
+api "$(cat "$WORK/once.wrap")" POST "$NS/sys/wrapping/unwrap" '{}'
+jq -r '.data.secret_id // empty' <<<"$BODY" >"$WORK/once.sid"
+login_with once1 "$WORK/once.sid"
+expect P67 Q10 "num_uses=1: first login" "200" 200 '.auth.client_token'
+login_with once2 "$WORK/once.sid"
+expect P67 Q10 "num_uses=1: second login" "refused" '4[0-9][0-9]'
+openssl rand -hex 18 >"$WORK/unknown.sid"
+login_with unknown "$WORK/unknown.sid"
+expect P68 Q10 "login with a secret id that never existed" "refused" '4[0-9][0-9]'
+
+# What the audit log keeps of the door (request entries; HMACs only).
+sleep 2
+hm() { audit_of "probe-$EPOCH-$1" | jq -r "select(.type == \"$2\") | $3" | head -1; }
+u1=$(hm unwrap1 request '.auth.client_token // "absent"')
+u2=$(hm unwrap2 request '.auth.client_token // "absent"')
+row P69 Q10 "auth.client_token of the two unwraps of one envelope" "the same HMAC" "${u1:0:20}... / ${u2:0:20}..." "$(yes_if '[ "$u1" != absent ] && [ -n "$u1" ] && [ "$u1" = "$u2" ]')"
+note "P69 unwrap request (first): auth keys $(audit_of "probe-$EPOCH-unwrap1" | jq -c 'select(.type == "request") | .auth | keys' | head -1); response error (second): $(audit_of "probe-$EPOCH-unwrap2" | jq -c 'select(.type == "response") | .error' | head -1); response auth (second): $(audit_of "probe-$EPOCH-unwrap2" | jq -c 'select(.type == "response") | .auth | keys? // null' | head -1)."
+note "P69 unwrap response (first) data keys: $(audit_of "probe-$EPOCH-unwrap1" | jq -c 'select(.type == "response") | .response.data | keys? // null' | head -1); request.data: $(audit_of "probe-$EPOCH-unwrap1" | jq -c 'select(.type == "request") | .request.data' | head -1)."
+s1=$(hm once1 request '.request.data.secret_id // "absent"')
+s2=$(hm once2 request '.request.data.secret_id // "absent"')
+row P70 Q10 "request.data.secret_id of the two num_uses=1 logins" "the same HMAC" "${s1:0:20}... / ${s2:0:20}..." "$(yes_if '[[ "$s1" == hmac-sha256:* ]] && [ "$s1" = "$s2" ]')"
+r1=$(hm ok1 request '.request.data.role_id // "absent"')
+r2=$(hm street request '.request.data.role_id // "absent"')
+row P70 Q10 "request.data.role_id of a successful and a refused login" "the same HMAC" "${r1:0:20}... / ${r2:0:20}..." "$(yes_if '[[ "$r1" == hmac-sha256:* ]] && [ "$r1" = "$r2" ]')"
+row P71 Q10 "a refused login's response entry: error and auth" "recorded" "$(audit_of "probe-$EPOCH-street" | jq -c 'select(.type == "response") | {error, auth: (.auth | keys? // null), remote: .request.remote_address}' | head -1)" yes
+row P71 Q10 "the num_uses second login's error vs an unknown secret id" "recorded" "$(hm once2 response '.error') / $(hm unknown response '.error')" yes
+row P71 Q10 "a successful login's response: role_name and metadata" "recorded" "$(audit_of "probe-$EPOCH-ok1" | jq -c 'select(.type == "response") | {role: .auth.metadata.role_name, accessor: (.auth.accessor | type), entity: (.auth.entity_id | type)}' | head -1)" yes
+
 took=$(($(date +%s) - started))
 mkdir -p "$BUILD_DIR/probe"
 {
@@ -418,7 +501,7 @@ mkdir -p "$BUILD_DIR/probe"
 What Vault Enterprise 2.2.1 and PostgreSQL 17.11 actually do for this lab,
 measured by \`make probe\` (\`scripts/probe.sh\`) in a scratch namespace on
 $(date -u +%Y-%m-%d) in ${took}s: $pass rows matched, $fail did not. The
-design of prompts 04 to 06 follows this table, not the docs. Answers are
+design of prompts 04 to 06 and 10 follows this table, not the docs. Answers are
 quoted verbatim; an absent field is recorded as absent.
 
 ## Answers (measured 2026-11-12; the table below is this run's evidence)
@@ -480,6 +563,26 @@ quoted verbatim; an absent field is recorded as absent.
 9. **Leases.** A token with only \`sys/leases/lookup\` reads \`issue_time\`,
    \`expire_time\`, \`ttl\`. After revoke or expiry: 400 \`invalid lease\`.
    Expiry writes no audit entry; the role is gone from \`pg_roles\`.
+10. **The door (prompt 10, measured 2026-12-09).** A token whose policy sets
+   \`min_wrapping_ttl\` on a secret-id path is refused an unwrapped secret id
+   with 403 \`permission denied\`; with \`X-Vault-Wrap-TTL\` it gets only
+   \`wrap_info\` (\`token\`, \`accessor\`, \`creation_path\`, ...), no
+   \`data\`. \`sys/wrapping/lookup\` answers 200 without any token
+   (\`creation_path\`, \`creation_time\`, \`creation_ttl\`) and does not
+   open the envelope. The first unwrap (the envelope as \`X-Vault-Token\`)
+   gives \`secret_id\`; a second unwrap and a lookup after it answer 400
+   \`wrapping token is not valid or does not exist\`. The refused unwrap
+   leaves **only a request entry** in the audit log, with that error and the
+   same \`auth.client_token\` HMAC as the first unwrap. A secret id bound to
+   another network: 400 \`source address "<caller>" unauthorized through CIDR
+   restrictions on the secret ID\` to the caller, but the audit response has
+   \`error: null\` and the reason HMAC'd in \`response.data.error\`. A used-up
+   \`num_uses=1\` secret id and one that never existed answer the same (400
+   \`invalid role or secret ID\`, audit \`error: "invalid credentials"\`);
+   only the equal \`request.data.secret_id\` HMAC of the earlier login tells
+   them apart. \`request.data.role_id\` has the same HMAC in a refused and a
+   successful login; the successful response names \`auth.metadata.role_name\`.
+   \`request.remote_address\` is the caller's address on the network.
 
 | Case | Question | Call | Expected | Answer | Match |
 | --- | --- | --- | --- | --- | --- |

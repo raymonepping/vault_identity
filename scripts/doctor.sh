@@ -105,7 +105,9 @@ fi
 
 echo "credentials"
 [ -s .secrets/people/noor ] || fix "no password for noor" "make people"
-[ -s .secrets/approle/payments-batch/secret_id ] || fix "no AppRole secret id for payments-batch" "make people"
+# shellcheck disable=SC2010  # names only, made by the mailbox role
+[ "$(ls .secrets/approle/payments-batch/mailbox 2>/dev/null | grep -c '^door-' || true)" -gt 0 ] || fix "the mailbox has no door envelope for payments-batch" "make mailbox"
+[ ! -e .secrets/approle/payments-batch/secret_id ] || fix "a plain AppRole secret id is on disk" "make people (removes it)"
 [ -s .secrets/issuer/signing.pem ] || fix "no issuer key (the agent cases cannot run)" "make gen-certs, then make vault-platform"
 [ -s .secrets/vault/tokens/console ] || fix "the console token is missing" "make people"
 

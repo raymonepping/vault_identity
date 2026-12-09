@@ -1,9 +1,10 @@
 // lib/said.js: "Vault said", the drawer behind every step. Exactly what Vault
 // answered (status, errors verbatim, request id, node), minus anything secret:
-// a field that is a token, password or secret id is dropped wherever it sits.
+// a field that is a token, password, secret id or accessor is dropped wherever
+// it sits.
 // lib/cases.js narrows data further (a KV read keeps only its metadata).
 
-const SECRET_KEY = /^(token|client_token|password|secret_id|private_key)$/;
+const SECRET_KEY = /^(token|client_token|password|secret_id|private_key|accessor|secret_id_accessor|wrapped_accessor)$/;
 
 export function scrub(v) {
   if (Array.isArray(v)) return v.map(scrub);

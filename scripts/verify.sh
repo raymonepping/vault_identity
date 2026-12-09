@@ -141,7 +141,8 @@ section_app() {
     check "the API reads vault-$n's audit file" podman exec vid-api test -r "/audit/vault-$n/audit.log"
   done
   check "the API holds no person's password (Noor types hers)" bash -c "! podman exec vid-api test -e /run/secrets/people"
-  check "the API's mounts are read-only except the evidence store" bash -c "test \"\$(podman inspect vid-api --format '{{range .Mounts}}{{.Destination}}={{.RW}} {{end}}' | tr ' ' '\n' | grep -cx '.*=true')\" = 1 && podman inspect vid-api --format '{{range .Mounts}}{{.Destination}}={{.RW}} {{end}}' | tr ' ' '\n' | grep -x '/data=true' >/dev/null"
+  # Writable: the evidence store, and the mailbox (a knock removes its envelope, prompt 10).
+  check "the API's mounts are read-only except the evidence store and the mailbox" bash -c "test \"\$(podman inspect vid-api --format '{{range .Mounts}}{{.Destination}}={{.RW}} {{end}}' | tr ' ' '\n' | grep -x '.*=true' | sort | tr '\n' ' ')\" = '/data=true /run/secrets/mailbox=true '"
 }
 
 section_console() {
@@ -179,7 +180,7 @@ section_secrets() {
 
 section_rehearsal() {
   echo "rehearsal"
-  check "all ten cases through the console, every way it must fail (make rehearsal)" ./scripts/rehearsal.sh
+  check "all fourteen cases through the console, every way it must fail (make rehearsal)" ./scripts/rehearsal.sh
 }
 
 section_boundary() {

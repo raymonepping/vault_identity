@@ -1,7 +1,8 @@
 # Phase 13 (ansible validate): read-only. Noor signs in and is the entity
 # Terraform made (her userpass door); the console token reads the registry,
-# the profile and the labels; payments-batch logs in with its secret id and
-# carries its metadata; nothing here reads a secret value.
+# the profile and the labels; payments-batch's mailbox holds envelopes Vault
+# made on its secret id path (looked up, never opened); nothing here reads a
+# secret value.
 - name: Validate the identity stage
   hosts: localhost
   gather_facts: false
@@ -122,33 +123,42 @@
       loop_control:
         label: "{{ item.item.key }}"
 
-    - name: The workload payments-batch logs in with its secret id
+    # The doorman never opens an envelope: lookup only (the login itself is
+    # proven by make boundary and the case runs).
+    - name: Find payments-batch's envelopes
+      ansible.builtin.find:
+        paths: "{{ vid_root }}/.secrets/approle/payments-batch/mailbox"
+        patterns: ["door-*", "street-*", "once-*"]
+      register: v_envelopes
+
+    - name: The mailbox holds envelopes of every kind and no plain secret id
+      ansible.builtin.assert:
+        that:
+          - v_envelopes.files | map(attribute='path') | map('basename') | select('match', 'door-') | list | length > 0
+          - v_envelopes.files | map(attribute='path') | map('basename') | select('match', 'street-') | list | length > 0
+          - v_envelopes.files | map(attribute='path') | map('basename') | select('match', 'once-') | list | length > 0
+          - not (vid_root + '/.secrets/approle/payments-batch/secret_id') is exists
+        quiet: true
+
+    - name: Each envelope wraps a payments-batch secret id (lookup, not unwrap)
       ansible.builtin.uri:
-        url: "{{ v_ns }}/auth/approle/login"
+        url: "{{ v_ns }}/sys/wrapping/lookup"
         ca_path: "{{ vid_ca }}"
         method: POST
         body_format: json
         body:
-          role_id: "{{ lookup('ansible.builtin.file', vid_root + '/.secrets/approle/payments-batch/role_id') }}"
-          secret_id: "{{ lookup('ansible.builtin.file', vid_root + '/.secrets/approle/payments-batch/secret_id') }}"
-      register: v_batch
+          token: "{{ lookup('ansible.builtin.file', item.path) }}"
+      loop: "{{ v_envelopes.files }}"
+      loop_control:
+        label: "{{ item.path | basename }}"
+      register: v_lookup
       check_mode: false
       no_log: true
 
-    - name: Its token carries the workload metadata and only its policy
+    - name: Vault made every envelope on the payments-batch secret id path
       ansible.builtin.assert:
-        that:
-          - v_batch.json.auth.metadata.application == 'payments-batch'
-          - "'obs-payments-batch' in v_batch.json.auth.token_policies"
+        that: item.json.data.creation_path is search('auth/approle/role/payments-batch/secret-id$')
         quiet: true
-
-    - name: Revoke the workload's validation token
-      ansible.builtin.uri:
-        url: "{{ v_ns }}/auth/token/revoke-self"
-        ca_path: "{{ vid_ca }}"
-        method: POST
-        headers: { X-Vault-Token: "{{ v_batch.json.auth.client_token }}" }
-        status_code: [204]
-      check_mode: false
-      changed_when: false
-      no_log: true
+      loop: "{{ v_lookup.results }}"
+      loop_control:
+        label: "{{ item.item.path | basename }}"

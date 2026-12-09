@@ -5,7 +5,9 @@
 //   agent_autonomous a JWT from the lab issuer, sub = the agent
 //   agent_obo        a delegation JWT, sub = noor, act.sub = the agent; only
 //                    while Noor herself is signed in (her entity, checked)
-//   workload         an AppRole login with the secret id Ansible minted
+//   workload         knocks (prompt 10): takes an envelope from the mailbox
+//                    Ansible fills, inspects it, opens it, and logs in with
+//                    AppRole; the secret id lives in memory for this run only
 // One run at a time. Every Vault call carries the run's X-Correlation-Id and
 // the case's purpose code (X-Observatory-Purpose, D10).
 import { readFileSync } from 'node:fs';
@@ -33,7 +35,12 @@ export function safeSaid(as, method, path, r) {
   return s;
 }
 
-export function createCases({ cases, call, ns, consoleToken, issuer, store, newPgClient, approleDir, entityIdOf, now = () => new Date() }) {
+const WORKLOAD = 'payments-batch (AppRole)';
+const NEIGHBOUR = 'the neighbour (stage step)';
+// Where a real envelope comes from (sys/wrapping/lookup's creation_path).
+const OUR_ENVELOPE = /(^|\/)auth\/approle\/role\/payments-batch\/secret-id$/;
+
+export function createCases({ cases, call, ns, consoleToken, issuer, store, newPgClient, approleDir, mailbox, entityIdOf, now = () => new Date() }) {
   let busy = false;
 
   async function credential(kase, session, headers) {
@@ -49,18 +56,8 @@ export function createCases({ cases, call, ns, consoleToken, issuer, store, newP
           throw new CaseError(403, `only ${kase.subject}, signed in, can delegate to ${kase.principal}`);
         return { token: issuer.mint({ sub: kase.subject, act: p.actor, rar: kase.rar }), actor: `${kase.principal} for ${kase.subject} (delegation JWT)` };
       }
-      case 'workload': {
-        const body = {
-          role_id: readFileSync(`${approleDir}/role_id`, 'utf8').trim(),
-          secret_id: readFileSync(`${approleDir}/secret_id`, 'utf8').trim(),
-        };
-        const r = await call(null, 'POST', ns('auth/approle/login'), { body, headers });
-        if (!r.ok) throw new CaseError(502, `${kase.principal} could not log in: ${r.errors[0] || r.status}`);
-        // Not revoked after the run: revoking the token would revoke the lease
-        // it created too, and case 9 is about a credential left unused. The
-        // token expires by itself (token_ttl 300 s).
-        return { token: r.json.auth.client_token, actor: `${kase.principal} (AppRole)` };
-      }
+      case 'workload':
+        return null; // it knocks first: the door steps below log it in
       default:
         throw new CaseError(500, `unknown flow ${kase.flow}`);
     }
@@ -76,6 +73,17 @@ export function createCases({ cases, call, ns, consoleToken, issuer, store, newP
     if (!kase) throw new CaseError(404, `no case ${caseId}`);
     if (busy) throw new CaseError(409, 'another case is running; wait for it');
     busy = true;
+    // The envelope is taken under the run lock and before anything is sent or
+    // recorded: an empty mailbox is a 409 with nothing in Vault's audit log.
+    const take = kase.steps.find((s) => s.startsWith('take:'));
+    let envelope = null;
+    let secretId = null; // this run only, never recorded
+    try {
+      envelope = take ? mailbox.take(take.slice(5)) : null;
+    } catch (e) {
+      busy = false;
+      throw e;
+    }
     const secret = cases.secrets[kase.secret];
     const corr = `run-${kase.id}-${randomBytes(4).toString('hex')}`;
     const run8 = corr.slice(-8);
@@ -105,8 +113,44 @@ export function createCases({ cases, call, ns, consoleToken, issuer, store, newP
     try {
       cred = await credential(kase, session, headers);
       for (const step of kase.steps) {
-        if (outcome === 'denied') break;
-        if (step === 'read' || step === 'creds') {
+        if (outcome === 'denied' || outcome === 'refused-at-door') break;
+        if (step.startsWith('take:')) {
+          const kind = step.slice(5);
+          rec.steps.push({ step: 'take', actor: WORKLOAD, envelope: kind, door: `took a ${kind} envelope from the mailbox (${mailbox.counts()[kind]} left)` });
+        } else if (step === 'neighbour-unwrap') {
+          // Case 12's stage step: the envelope opened before its owner did.
+          // What it gets back is dropped at once.
+          const path = ns('sys/wrapping/unwrap');
+          const r = await call(envelope, 'POST', path, { headers });
+          rec.steps.push({ step, actor: NEIGHBOUR, vault: safeSaid(NEIGHBOUR, 'POST', path, r), door: r.ok ? 'the neighbour opened the envelope and threw the secret id away' : 'the neighbour could not open it' });
+        } else if (step === 'inspect') {
+          // The visitor checks the envelope before opening it (lookup does not open it).
+          const path = ns('sys/wrapping/lookup');
+          const r = await call(envelope, 'POST', path, { body: {}, headers });
+          const made = r.json?.data?.creation_path || '';
+          const ours = r.ok && OUR_ENVELOPE.test(made);
+          rec.steps.push({ step, actor: WORKLOAD, vault: safeSaid(WORKLOAD, 'POST', path, r),
+            door: ours ? `Vault made it on ${made} at ${r.json.data.creation_time}`
+              : r.ok ? `not made on payments-batch's secret id path (${made}): not opened`
+                : 'Vault does not know this envelope: opened before, or expired' });
+          if (!ours) outcome = 'refused-at-door';
+        } else if (step === 'unwrap') {
+          const path = ns('sys/wrapping/unwrap');
+          const r = await call(envelope, 'POST', path, { headers });
+          rec.steps.push({ step, actor: WORKLOAD, vault: safeSaid(WORKLOAD, 'POST', path, r) });
+          if (r.ok) secretId = r.json.data.secret_id;
+          else outcome = 'refused-at-door';
+        } else if (step === 'login' || step === 'login-again') {
+          const path = ns('auth/approle/login');
+          const body = { role_id: readFileSync(`${approleDir}/role_id`, 'utf8').trim(), secret_id: secretId };
+          const r = await call(null, 'POST', path, { body, headers });
+          rec.steps.push({ step, actor: WORKLOAD, vault: safeSaid(WORKLOAD, 'POST', path, r) });
+          if (!r.ok) { outcome = 'refused-at-door'; continue; }
+          // Not revoked after the run: revoking the token would revoke the lease
+          // it created too, and case 9 is about a credential left unused. The
+          // token expires by itself (token_ttl 300 s).
+          cred = { token: r.json.auth.client_token, actor: WORKLOAD };
+        } else if (step === 'read' || step === 'creds') {
           const path = ns(secret.path);
           const r = await call(cred.token, 'GET', path, { headers });
           rec.steps.push({ step, actor: cred.actor, vault: safeSaid(cred.actor, 'GET', path, r) });
@@ -153,6 +197,8 @@ export function createCases({ cases, call, ns, consoleToken, issuer, store, newP
     } finally {
       for (const c of clients) await c.end().catch(() => {});
       creds = null;
+      envelope = null;
+      secretId = null;
       rec.finished_at = now().toISOString();
       rec.outcome = outcome;
       store.saveRun(rec);

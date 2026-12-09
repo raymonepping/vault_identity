@@ -1,0 +1,9 @@
+# Phase 11b (ansible mailbox, prompt 10): the doorman tops up payments-batch's
+# wrapped secret ids (.secrets/approle/payments-batch/mailbox/), per kind
+# (door, street, once; counts and TTL in config/defaults.conf). Run by make
+# lab, make up, make stage-reset and make mailbox.
+- name: The mailbox
+  hosts: localhost
+  gather_facts: false
+  roles:
+    - mailbox

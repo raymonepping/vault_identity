@@ -7,12 +7,21 @@
 //   auth.entity_id is the SUBJECT, auth.metadata.actor_entity_id the agent
 //   acting for it (P18); response.data.username is in clear on database/
 //   (audit_non_hmac_response_keys, P22); response.secret.lease_id is clear.
+// The door (prompt 10, probe Q10): sys/wrapping/lookup and unwrap with the
+//   envelope as X-Vault-Token keep its HMAC in auth.client_token; a refused
+//   one leaves only a request entry with the error; an AppRole login keeps
+//   request.data.role_id and secret_id as HMACs; a CIDR refusal has error
+//   null and its reason HMAC'd in response.data.error. Equal HMACs mean the
+//   same value (one audit device, one salt): that is all they are used for.
 // PostgreSQL jsonlog: "connection authorized" carries no application_name
 // field, only in the message; "disconnection" has the field (P23).
 
 const SECRET_PATH = /^(kv\/data\/finance\/|database\/creds\/)/;
 const LOGIN_PATH = /^auth\/(userpass|approle)\/login(\/|$)/;
 const REVOKE_PATH = /^sys\/leases\/revoke$/;
+const WRAP_PATH = /^sys\/wrapping\/(lookup|unwrap)$/;
+const APPROLE_LOGIN = /^auth\/approle\/login$/;
+const hmac = (v) => (typeof v === 'string' && v.startsWith('hmac-sha256:') ? v : null);
 const first = (v) => (Array.isArray(v) ? v[0] : v) ?? null;
 const clear = (v) => (typeof v === 'string' && !v.startsWith('hmac-sha256:') ? v : null);
 
@@ -39,7 +48,7 @@ export function fromAudit(e, node, namespace = 'observatory') {
   const path = req.path || '';
   const corr = first(req.headers?.['x-correlation-id']);
   const ours = String(corr || '').startsWith('run-');
-  const relevant = SECRET_PATH.test(path) || LOGIN_PATH.test(path) || (REVOKE_PATH.test(path) && ours);
+  const relevant = SECRET_PATH.test(path) || LOGIN_PATH.test(path) || ((REVOKE_PATH.test(path) || WRAP_PATH.test(path)) && ours);
   if (!relevant) return null;
   const auth = e.auth || {};
   const m = auth.metadata || {};
@@ -83,6 +92,14 @@ export function fromAudit(e, node, namespace = 'observatory') {
     kv_version: e.type === 'response' ? (resp.data?.metadata?.version ?? null) : null,
     // A login's response names who signed in.
     login_entity: LOGIN_PATH.test(path) && e.type === 'response' ? resp.auth?.entity_id || null : null,
+    // The door: fingerprints only, for equality (R6, R7).
+    door: WRAP_PATH.test(path) || APPROLE_LOGIN.test(path) ? {
+      op: WRAP_PATH.test(path) ? path.split('/').pop() : 'login',
+      token_hmac: WRAP_PATH.test(path) ? hmac(auth.client_token) : null,
+      role_id_hmac: hmac(req.data?.role_id),
+      secret_id_hmac: hmac(req.data?.secret_id),
+      reason_hmac: e.type === 'response' ? hmac(resp.data?.error) : null,
+    } : null,
   };
   return { id: `${node}:${req.id}:${e.type}`, at: e.time, facts: [fact] };
 }

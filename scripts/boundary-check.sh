@@ -117,6 +117,17 @@ people_checks=(
   "console|agent-registry/register|deny:update"
   "console|sys/policies/acl/obs-console|deny:update"
 )
+# envelope <num_uses>: a wrapped secret id for payments-batch (the doorman's
+# token); prints the wrapping token. unwrap_sid: wrapping token in, secret id out.
+envelope() {
+  vcurl "$(cat "$VID_STATE/tokens/ansible-platform")" -sf --cacert "$VAULT_CACERT" -H "X-Vault-Namespace: $ns" \
+    -H 'X-Vault-Wrap-TTL: 60' -X POST \
+    -d "$(jq -nc --argjson n "$1" '{num_uses: $n, ttl: 120, metadata: ({application: "payments-batch", envelope: "boundary"} | tojson)}')" \
+    "$VAULT_ADDR/v1/auth/approle/role/payments-batch/secret-id" | jq -er '.wrap_info.token'
+}
+unwrap_sid() {
+  vcurl "$(cat)" -sf --cacert "$VAULT_CACERT" -H "X-Vault-Namespace: $ns" -X POST "$VAULT_ADDR/v1/sys/wrapping/unwrap" | jq -er '.data.secret_id'
+}
 vault_cluster
 for check in "${people_checks[@]}"; do
   IFS='|' read -r who path expect <<<"$check"
@@ -128,11 +139,13 @@ for check in "${people_checks[@]}"; do
     tok=$(cat "$file")
     ;;
   payments-batch)
+    # A fresh one-use envelope from the doorman, opened here in memory, so the
+    # presenter's mailbox stays as it is.
     d="$VID_ROOT/.secrets/approle/$who"
-    if [ ! -s "$d/secret_id" ]; then skipped=$((skipped + 1)); continue; fi
-    tok=$(jq -n --rawfile r "$d/role_id" --rawfile s "$d/secret_id" '{role_id: $r, secret_id: $s}' |
+    if [ ! -s "$d/role_id" ] || [ ! -s "$VID_STATE/tokens/ansible-platform" ]; then skipped=$((skipped + 1)); continue; fi
+    tok=$(envelope 1 | unwrap_sid | jq -R --rawfile r "$d/role_id" '{role_id: ($r | rtrimstr("\n")), secret_id: .}' |
       curl -sf --cacert "$VAULT_CACERT" -H "X-Vault-Namespace: $ns" "$VAULT_ADDR/v1/auth/approle/login" --data @- |
-      jq -r '.auth.client_token') || { fails=$((fails + 1)); checked=$((checked + 1)); continue; }
+      jq -er '.auth.client_token') || { fails=$((fails + 1)); checked=$((checked + 1)); continue; }
     revoke=true
     ;;
   *)
@@ -168,6 +181,25 @@ for check in "${people_checks[@]}"; do
   fi
   checked=$((checked + 1))
 done
+# ── The doorman (prompt 10): Vault refuses Ansible an unwrapped secret id ────
+if [ -s "$VID_STATE/tokens/ansible-platform" ]; then
+  st=$(vcurl "$(cat "$VID_STATE/tokens/ansible-platform")" -sS -o /dev/null -w '%{http_code}' --cacert "$VAULT_CACERT" \
+    -H "X-Vault-Namespace: $ns" -X POST -d '{"num_uses":1,"ttl":60}' "$VAULT_ADDR/v1/auth/approle/role/payments-batch/secret-id" || echo 000)
+  if [[ "$st" =~ ^4 ]]; then
+    printf '  \033[32mok\033[0m   %-17s %-5s %-6s %s\n' ansible-platform deny unwrapped "auth/approle/role/payments-batch/secret-id (HTTP $st)"
+  else
+    printf '  \033[31mFAIL\033[0m %-17s %-5s %-6s %s\n' ansible-platform deny unwrapped "auth/approle/role/payments-batch/secret-id (HTTP $st)"
+    fails=$((fails + 1))
+  fi
+  checked=$((checked + 1))
+  if envelope 1 >/dev/null; then
+    printf '  \033[32mok\033[0m   %-17s %-5s %-6s %s\n' ansible-platform allow wrapped "auth/approle/role/payments-batch/secret-id"
+  else
+    printf '  \033[31mFAIL\033[0m %-17s %-5s %-6s %s\n' ansible-platform allow wrapped "auth/approle/role/payments-batch/secret-id"
+    fails=$((fails + 1))
+  fi
+  checked=$((checked + 1))
+fi
 mkdir -p "$BUILD_DIR/gates"
 jq -n --arg result "$([ "$fails" -eq 0 ] && echo pass || echo fail)" --argjson checked "$checked" \
   --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{gate: "boundary", result: $result, checks: $checked, at: $at}' >"$BUILD_DIR/gates/boundary.json"

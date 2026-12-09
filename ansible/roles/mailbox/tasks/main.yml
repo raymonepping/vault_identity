@@ -1,0 +1,100 @@
+# mailbox: the doorman (prompt 10). Keeps vid_envelopes[kind] wrapped secret
+# ids per kind in mailbox_dir, one file per envelope holding only the
+# wrapping token. Vault answers this token's secret id requests only wrapped
+# (vid-ansible-platform), so Ansible never holds a secret id. Each case run
+# takes one envelope; this role checks the rest (sys/wrapping/lookup does not
+# open an envelope), drops the expired or opened ones and mints the
+# shortfall. A full, valid mailbox reports changed=0.
+
+- name: Ensure the mailbox (0700)
+  ansible.builtin.file:
+    path: "{{ mailbox_dir }}"
+    state: directory
+    mode: "0700"
+
+- name: Find the envelopes
+  ansible.builtin.find:
+    paths: "{{ mailbox_dir }}"
+    patterns: ["door-*", "street-*", "once-*"]
+  register: mailbox_found
+
+- name: Look up each envelope (without opening it)
+  ansible.builtin.uri:
+    url: "{{ mailbox_ns }}/sys/wrapping/lookup"
+    ca_path: "{{ vid_ca }}"
+    method: POST
+    body_format: json
+    body:
+      token: "{{ lookup('ansible.builtin.file', item.path) }}"
+    status_code: [200, 400, 403]
+  loop: "{{ mailbox_found.files | sort(attribute='path') }}"
+  loop_control:
+    label: "{{ item.path | basename }}"
+  register: mailbox_lookup
+  check_mode: false
+  no_log: true
+
+- name: Sort the envelopes into valid and stale
+  ansible.builtin.set_fact:
+    mailbox_valid: >-
+      {{ mailbox_lookup.results | selectattr('status', 'eq', 200)
+         | selectattr('json.data.creation_path', 'search', mailbox_creation_path + '$')
+         | map(attribute='item.path') | list }}
+    mailbox_all: "{{ mailbox_lookup.results | map(attribute='item.path') | list }}"
+
+- name: Throw away expired or opened envelopes
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: "{{ mailbox_all | difference(mailbox_valid) }}"
+  loop_control:
+    label: "{{ item | basename }}"
+
+- name: Count the shortfall per kind
+  ansible.builtin.set_fact:
+    mailbox_needed: >-
+      {%- set out = [] -%}
+      {%- for kind, want in vid_envelopes.items() -%}
+      {%- set have = mailbox_valid | map('basename') | select('match', kind + '-') | list | length -%}
+      {%- for i in range([want | int - have, 0] | max) -%}
+      {%- set _ = out.append({'kind': kind, 'n': i}) -%}
+      {%- endfor -%}
+      {%- endfor -%}
+      {{ out }}
+    mailbox_stamp: "{{ now(utc=true).strftime('%Y%m%d%H%M%S') }}"
+
+- name: Mint the missing envelopes (wrapped secret ids)
+  ansible.builtin.uri:
+    url: "{{ mailbox_ns }}/{{ mailbox_creation_path }}"
+    ca_path: "{{ vid_ca }}"
+    method: POST
+    headers:
+      X-Vault-Token: "{{ mailbox_token }}"
+      X-Vault-Wrap-TTL: "{{ vid_envelope_ttl }}"
+    body_format: json
+    body: >-
+      {{ {'metadata': (mailbox_metadata | combine({'envelope': item.kind})) | to_json,
+          'ttl': vid_envelope_ttl | int + 3600}
+         | combine({'cidr_list': [vid_street_cidr]} if item.kind == 'street' else {})
+         | combine({'num_uses': 1} if item.kind == 'once' else {}) }}
+    status_code: [200]
+  loop: "{{ mailbox_needed }}"
+  loop_control:
+    label: "{{ item.kind }}"
+  register: mailbox_minted
+  changed_when: true
+  no_log: true
+
+# The wrapping token arrives on stdin, never argv; one file per envelope.
+- name: Drop each new envelope in the mailbox (0600)
+  ansible.builtin.command:
+    argv: [sh, -c, 'umask 077; cat >"$1"', sh, "{{ mailbox_dir }}/{{ item.item.kind }}-{{ mailbox_stamp }}-{{ '%02d' | format(item.item.n) }}"]
+    stdin: "{{ item.json.wrap_info.token }}"
+    stdin_add_newline: false
+  loop: "{{ mailbox_minted.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.kind }}"
+  # Check mode (make drift) skips the mint request: nothing to drop then.
+  when: item.json is defined
+  changed_when: true
+  no_log: true

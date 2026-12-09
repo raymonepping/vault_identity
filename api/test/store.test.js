@@ -157,3 +157,18 @@ test('the latest run per case, and a run the API never finished is marked interr
   assert.equal(s.run('run-1-00000002').outcome, 'interrupted');
   assert.equal(s.run('run-1-00000001').outcome, 'allowed');
 });
+
+test('runFacts: a refused knock brings the last earlier successful login with the same role_id HMAC (R7), no other', () => {
+  const s = openStore(':memory:');
+  const corr = 'run-13-0a1b2c3d';
+  const add = (id, at, fact) => s.add({ source: 'test', id, at, body: '{}', facts: [{ at, ...fact }] });
+  const ok = (role) => ({ op: 'login', role_id_hmac: role, secret_id_hmac: 'hmac-sha256:s', token_hmac: null, reason_hmac: null });
+  add('g0', '2026-12-09T12:00:00Z', { kind: 'vault.response', path: 'auth/approle/login', door: ok('hmac-sha256:batch'), auth_metadata: { role_name: 'payments-batch' } });
+  add('gx', '2026-12-09T12:30:00Z', { kind: 'vault.response', path: 'auth/approle/login', door: ok('hmac-sha256:other'), auth_metadata: { role_name: 'other-role' } });
+  add('g9', '2026-12-09T14:00:00Z', { kind: 'vault.response', path: 'auth/approle/login', door: ok('hmac-sha256:batch'), auth_metadata: { role_name: 'payments-batch' } });
+  add('rq', '2026-12-09T13:00:00Z', { kind: 'vault.request', correlation_id: corr, path: 'auth/approle/login', door: ok('hmac-sha256:batch') });
+  add('rs', '2026-12-09T13:00:00.1Z', { kind: 'vault.response', correlation_id: corr, path: 'auth/approle/login', door: { ...ok('hmac-sha256:batch'), reason_hmac: 'hmac-sha256:why' } });
+  const facts = s.runFacts({ correlation_id: corr, finished_at: '2026-12-09T13:00:01Z' }, secretResponse);
+  const others = facts.filter((f) => f.correlation_id !== corr);
+  assert.deepEqual(others.map((f) => f.at), ['2026-12-09T12:00:00.000Z']);
+});

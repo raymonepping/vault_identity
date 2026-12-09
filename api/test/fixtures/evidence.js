@@ -56,3 +56,33 @@ export const pgDisconnect = {
   message: `disconnection: session time: 0:00:01.500 user=${USER} database=finance host=10.89.27.160 port=40000`,
 };
 export const pgHealthcheck = { timestamp: pgTs('2026-11-12T08:00:03Z'), user: 'postgres', dbname: 'finance', session_id: 'x', line_num: 1, error_severity: 'LOG', message: 'connection authorized: user=postgres database=finance application_name=pg_isready' };
+
+// ── The door (prompt 10), shaped like make probe's Q10 entries ───────────────
+// A refused unwrap or lookup leaves only a request entry carrying the error; a
+// CIDR refusal has error null and its reason HMAC'd in response.data.error.
+export const ROLE_ID = H('roleid');
+export const ENV = H('envelope');
+const doorReq = (path, rid, corr, data = null) => ({
+  id: rid, namespace: ns, operation: 'update', path, mount_type: path.startsWith('auth/') ? 'approle' : 'ns_system',
+  remote_address: '10.89.27.156', data, headers: { 'x-correlation-id': [corr], 'x-observatory-purpose': ['payments-settlement'] },
+});
+const wrapAuth = { client_token: ENV, accessor: H('acc'), policies: ['response-wrapping'], token_type: 'service' };
+export const door = {
+  unwrapOk: (corr, rid, at, token = ENV) => [
+    { time: at, type: 'request', auth: { ...wrapAuth, client_token: token }, request: doorReq('sys/wrapping/unwrap', rid, corr) },
+    { time: at.replace(/\.(\d)/, '.9'), type: 'response', auth: { ...wrapAuth, client_token: token }, request: doorReq('sys/wrapping/unwrap', rid, corr), response: { data: { secret_id: H('sid'), secret_id_accessor: H('sacc') } } },
+  ],
+  refusedOnly: (corr, rid, at, path = 'sys/wrapping/lookup', token = ENV) => [
+    { time: at, type: 'request', error: 'wrapping token is not valid or does not exist', auth: { client_token: token }, request: doorReq(path, rid, corr) },
+  ],
+  login: (corr, rid, at, { sid = H('sid'), ok = true, error = null, reason = null } = {}) => {
+    const data = { role_id: ROLE_ID, secret_id: sid };
+    const resp = ok
+      ? { auth: { entity_id: 'e-batch', accessor: H('tacc'), client_token: H('tok'), metadata: { role_name: 'payments-batch', application: 'payments-batch' }, token_type: 'service' }, response: { auth: { entity_id: 'e-batch' } } }
+      : { auth: { token_type: 'default', policy_results: { allowed: true } }, error, response: reason ? { data: { error: reason } } : {} };
+    return [
+      { time: at, type: 'request', auth: { token_type: 'default' }, request: doorReq('auth/approle/login', rid, corr, data) },
+      { time: at.replace(/\.(\d)/, '.9'), type: 'response', request: doorReq('auth/approle/login', rid, corr, data), ...resp },
+    ];
+  },
+};

@@ -280,10 +280,15 @@
       "secret": "finance-readonly",
       "purpose": "payments-settlement",
       "steps": [
+        "take:door",
+        "inspect",
+        "unwrap",
+        "login",
         "creds"
       ],
       "expect": {
         "vault": "allowed",
+        "door": "Confirmed",
         "request": "Confirmed",
         "use": "Unmatched"
       }
@@ -318,6 +323,94 @@
         "request": "Confirmed",
         "use": "Correlated",
         "afterRevoke": "session-connected-privileges-revoked"
+      }
+    },
+    {
+      "id": 11,
+      "title": "Knock knock: payments-batch opens its envelope and gets in",
+      "chapter": "door",
+      "flow": "workload",
+      "principal": "payments-batch",
+      "secret": "finance-readonly",
+      "purpose": "payments-settlement",
+      "steps": [
+        "take:door",
+        "inspect",
+        "unwrap",
+        "login",
+        "creds",
+        "connect",
+        "query",
+        "disconnect"
+      ],
+      "expect": {
+        "vault": "allowed",
+        "door": "Confirmed",
+        "request": "Confirmed",
+        "use": "Correlated"
+      }
+    },
+    {
+      "id": 12,
+      "title": "Already opened: the neighbour opened the envelope first",
+      "chapter": "door",
+      "flow": "workload",
+      "principal": "payments-batch",
+      "secret": "finance-readonly",
+      "purpose": "payments-settlement",
+      "steps": [
+        "take:door",
+        "neighbour-unwrap",
+        "inspect"
+      ],
+      "expect": {
+        "vault": "refused-at-door",
+        "door": "Correlated",
+        "request": "none",
+        "use": "none"
+      }
+    },
+    {
+      "id": 13,
+      "title": "Right key, wrong street: a secret id bound to another network",
+      "chapter": "door",
+      "flow": "workload",
+      "principal": "payments-batch",
+      "secret": "finance-readonly",
+      "purpose": "payments-settlement",
+      "steps": [
+        "take:street",
+        "inspect",
+        "unwrap",
+        "login"
+      ],
+      "expect": {
+        "vault": "refused-at-door",
+        "door": "Confirmed",
+        "request": "none",
+        "use": "none"
+      }
+    },
+    {
+      "id": 14,
+      "title": "One knock only: a secret id that works once, used twice",
+      "chapter": "door",
+      "flow": "workload",
+      "principal": "payments-batch",
+      "secret": "finance-readonly",
+      "purpose": "payments-settlement",
+      "steps": [
+        "take:once",
+        "inspect",
+        "unwrap",
+        "login",
+        "login-again"
+      ],
+      "expect": {
+        "vault": "refused-at-door",
+        "door": "Correlated",
+        "request": "none",
+        "use": "none"
       }
     }
   ]

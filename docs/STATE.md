@@ -230,3 +230,54 @@ nothing to fix. Not to-dos, because they are recorded decisions:
 
 The loop ends here: `make verify` 79/0, `make test-ui` 24/0, `make probe`
 59/59, `make lab` from nothing 142 s, tree clean after this commit.
+
+## Prompt 10: Knock knock, who's there? (2026-12-09)
+
+Design `prompts/10_knock_knock_design.md`, plan `prompts/10_knock_knock_plan.md`
+(both private). The user chose to extend this lab and to apply the policy
+change by rebuilding from nothing (no root token).
+
+- Vault: `vid-ansible-platform` sets `min_wrapping_ttl = "1s"` and
+  `max_wrapping_ttl = "24h"` on payments-batch's secret-id path; `list` and
+  `secret-id/lookup` are gone. Unwrapped: 403 `permission denied`.
+- Ansible: `people` no longer mints a secret id and removes an old plain one;
+  new phase `mailbox` (11b, `make mailbox`) keeps 6 door, 2 street
+  (`cidr_list` 192.0.2.0/24) and 2 once (`num_uses` 1) envelopes, 8 hours
+  each, in `.secrets/approle/payments-batch/mailbox/`; it looks envelopes up
+  (no token needed), drops stale ones and mints the shortfall. `make up` and
+  `make stage-reset` run it; `make idempotency` converges it first (case runs
+  take envelopes by design); in check mode the mint is skipped and nothing is
+  dropped. `validate` looks envelopes up and never opens one; `make boundary`
+  mints a one-use envelope in memory (the mailbox stays as it is) and proves
+  the unwrapped refusal.
+- API: `lib/mailbox.js` (take the oldest of a kind, remove it; 409 with the
+  refill hint when empty, before anything reaches Vault, under the run lock);
+  door steps `take:<kind>`, `inspect` (lookup with the envelope as its own
+  token; the creation path must be payments-batch's), `neighbour-unwrap`,
+  `unwrap`, `login`, `login-again`; outcome `refused-at-door`. `said.js` also
+  drops accessors. `GET /api/cases` carries the mailbox level.
+- Evidence: door facts (HMACs only) for `sys/wrapping/*` in a run and AppRole
+  logins; link `knocked`; R6 (same HMAC in an earlier successful request and
+  a refused one) and R7 (role named by an earlier successful login with the
+  same role id HMAC; `store.runFacts` brings it).
+- Console: the Cases page's door group and mailbox note, a disabled case when
+  its kind is empty; the investigation's Knocked link (six-link chain), the
+  "At the door" card with fingerprints, the refused verdict (case 13 adds
+  what the caller was told, from the run's own record).
+- Learned (probe Q10, P60 to P71): a refused unwrap or lookup leaves only a
+  request entry; a CIDR refusal has audit `error: null` and its reason HMAC'd
+  in `response.data.error`; a used-up and an unknown secret id answer alike
+  (`invalid credentials`); `sys/wrapping/lookup` needs no token.
+- Ruling: case 12 refuses at `inspect` (the visitor looks before it opens),
+  not at a failed unwrap; the probe showed the same `auth.client_token` HMAC
+  for a lookup with the envelope as its token.
+- Learned: the VM clock drifted 77 s, 48 s and 34 s during this session's
+  long runs (chrony has `makestep 1.0 -1`; drift comes in bursts under
+  load). Symptoms: probe P13/P17/P18 and rehearsal J4 fail with a plain
+  `permission denied` for JWTs signed on the Mac. `make clock-sync`, then
+  rerun.
+- Results: `make lab` from nothing 152 s (after a clock-sync); `make probe`
+  78/78; unit tests 79 (API) + 10 (cases-check); `make rehearsal` 74/0;
+  `make boundary` 64; `make tf-plan-all` no changes; `make verify` 79/0
+  (198 s); `make test-ui` 28/28. Backup before the rebuild:
+  `backups/20261209T130633Z`.

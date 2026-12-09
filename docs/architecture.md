@@ -36,8 +36,9 @@ network vid-internal                              every Vault listener: TLS 1.3,
 
 1. **The case runner** (`api/lib/cases.js`) acts with the principal's own
    credential: Noor's session token (userpass), a JWT from the lab issuer for
-   an agent (`sub` the agent, or `sub` Noor and `act.sub` the agent), or an
-   AppRole login for the workload. Every call carries `X-Correlation-Id`
+   an agent (`sub` the agent, or `sub` Noor and `act.sub` the agent), or, for
+   the workload, an envelope from the mailbox: looked up, unwrapped, then an
+   AppRole login. Every call carries `X-Correlation-Id`
    (`run-<case>-<8 hex>`) and the case's purpose code
    (`X-Observatory-Purpose`); every PostgreSQL session sets
    `application_name=<principal>:<8 hex>`.
@@ -48,7 +49,8 @@ network vid-internal                              every Vault listener: TLS 1.3,
    (`raw_event`) and normalized facts (`fact`), and looks up open leases every
    ten seconds.
 4. **The chain** (`api/lib/correlate.js`) is derived from the facts on every
-   read: Requested, Decided, Issued, Used, Ended, each with a state, the rule
+   read: Knocked (workload cases only), Requested, Decided, Issued, Used,
+   Ended, each with a state, the rule
    that joined it and the facts it rests on
    ([evidence-model.md](evidence-model.md)).
 
@@ -56,7 +58,7 @@ network vid-internal                              every Vault listener: TLS 1.3,
 
 `scripts/phases.txt` is the only list: seal-up, seal-init, vault-seal,
 seal-tokens, vault-up, bootstrap, data-up, vault-platform, data, people,
-stage, app-up, validate. `make lab` walks it, then the gates: idempotency,
+stage, mailbox, app-up, validate. `make lab` walks it, then the gates: idempotency,
 drift, secret-scan, boundary.
 
 ## Identity
@@ -66,7 +68,7 @@ drift, secret-scan, boundary.
 | Noor | `noor` | `userpass/noor`, profile `corvid-issuer` external id `noor` | `obs-noor` | none |
 | Ledger agent | `ledger-agent` | profile, `agent:ledger-agent` | `obs-ledger-agent` | owner finance-platform, ceiling defaults only |
 | Finance agent | `finance-agent` | profile, `agent:finance-agent` | `obs-finance-agent` (not evaluated for OBO) | ceiling `obs-finance-ceiling` |
-| payments-batch | made by its AppRole login | `approle/<role id>` | none; `obs-payments-batch` on its token | none |
+| payments-batch | made by its AppRole login | `approle/<role id>`; secret ids only from envelopes | none; `obs-payments-batch` on its token | none |
 
 An OBO request is allowed only when Noor's baseline, the finance agent's
 ceiling and the token's RAR all allow it.

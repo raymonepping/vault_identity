@@ -6,8 +6,8 @@
 
 What Vault Enterprise 2.2.1 and PostgreSQL 17.11 actually do for this lab,
 measured by `make probe` (`scripts/probe.sh`) in a scratch namespace on
-2026-11-12 in 66s: 59 rows matched, 0 did not. The
-design of prompts 04 to 06 follows this table, not the docs. Answers are
+2026-12-09 in 76s: 78 rows matched, 0 did not. The
+design of prompts 04 to 06 and 10 follows this table, not the docs. Answers are
 quoted verbatim; an absent field is recorded as absent.
 
 ## Answers (measured 2026-11-12; the table below is this run's evidence)
@@ -69,6 +69,26 @@ quoted verbatim; an absent field is recorded as absent.
 9. **Leases.** A token with only `sys/leases/lookup` reads `issue_time`,
    `expire_time`, `ttl`. After revoke or expiry: 400 `invalid lease`.
    Expiry writes no audit entry; the role is gone from `pg_roles`.
+10. **The door (prompt 10, measured 2026-12-09).** A token whose policy sets
+   `min_wrapping_ttl` on a secret-id path is refused an unwrapped secret id
+   with 403 `permission denied`; with `X-Vault-Wrap-TTL` it gets only
+   `wrap_info` (`token`, `accessor`, `creation_path`, ...), no
+   `data`. `sys/wrapping/lookup` answers 200 without any token
+   (`creation_path`, `creation_time`, `creation_ttl`) and does not
+   open the envelope. The first unwrap (the envelope as `X-Vault-Token`)
+   gives `secret_id`; a second unwrap and a lookup after it answer 400
+   `wrapping token is not valid or does not exist`. The refused unwrap
+   leaves **only a request entry** in the audit log, with that error and the
+   same `auth.client_token` HMAC as the first unwrap. A secret id bound to
+   another network: 400 `source address "<caller>" unauthorized through CIDR
+   restrictions on the secret ID` to the caller, but the audit response has
+   `error: null` and the reason HMAC'd in `response.data.error`. A used-up
+   `num_uses=1` secret id and one that never existed answer the same (400
+   `invalid role or secret ID`, audit `error: "invalid credentials"`);
+   only the equal `request.data.secret_id` HMAC of the earlier login tells
+   them apart. `request.data.role_id` has the same HMAC in a refused and a
+   successful login; the successful response names `auth.metadata.role_name`.
+   `request.remote_address` is the caller's address on the network.
 
 | Case | Question | Call | Expected | Answer | Match |
 | --- | --- | --- | --- | --- | --- |
@@ -82,7 +102,7 @@ quoted verbatim; an absent field is recorded as absent.
 | P5 | Q3 | `write the same profile again (Terraform re-apply)` | 200, no error | HTTP 200  | yes |
 | P6 | Q3 | `entity-alias with profile_name + external_id` | 200 | HTTP 200  | yes |
 | P6 | Q3 | `entity-alias with the synthetic mount_accessor (vault_identity_entity_alias)` | accepted | HTTP 200  | yes |
-| P6 | Q2 | `userpass login of noor is the same entity as her JWT alias` | entity_id equal | 4a1ce78b-d625-0c66-254c-936f0fb73012  | yes |
+| P6 | Q2 | `userpass login of noor is the same entity as her JWT alias` | entity_id equal | a3def12a-3626-dec6-36f3-9878d585d55c  | yes |
 | P7 | Q3 | `agent-registry/register (autonomous, no ceiling)` | 200 | HTTP 200  | yes |
 | P7 | Q3 | `agent-registry/register (OBO, ceiling p-ceiling)` | 200 | HTTP 200  | yes |
 | P7 | Q3 | `register the same agent again (no id)` | recorded | HTTP 200  | yes |
@@ -110,49 +130,73 @@ quoted verbatim; an absent field is recorded as absent.
 | P18 | Q2 | `JWT fields in the audit entry` | recorded | ["auth.authorization_details.0.capabilities.0","auth.authorization_details.0.path","auth.authorization_details.0.type","auth.metadata.jwt_audience_claim.0","auth.metadata.jwt_authorization_details.0.capabilities.0","auth | yes |
 | P19 | Q4 | `ceiling denial: audit error field` | recorded | 2 errors occurred:  * CEILING_POLICY_DENIED: actor ceiling policy denied permission  * permission denied  | yes |
 | P19 | Q4 | `RAR denial: audit error field` | recorded | 2 errors occurred:  * RAR_NO_MATCH: No valid authorization_details claim found matching this request.  * permission denied  | yes |
-| P20 | Q6 | `X-Correlation-Id recorded by default (request.headers)` | present, clear | {"user-agent":["curl/8.7.1"],"x-correlation-id":["probe-1794474484-hdr"]}  | yes |
-| P20 | Q6 | `configured X-Probe-Purpose (hmac false)` | present, clear | {"user-agent":["curl/8.7.1"],"x-correlation-id":["probe-1794474484-hdr2"],"x-probe-purpose":["monthly-reconciliation"]}  | yes |
+| P20 | Q6 | `X-Correlation-Id recorded by default (request.headers)` | present, clear | {"user-agent":["curl/8.7.1"],"x-correlation-id":["probe-1796824750-hdr"]}  | yes |
+| P20 | Q6 | `configured X-Probe-Purpose (hmac false)` | present, clear | {"user-agent":["curl/8.7.1"],"x-correlation-id":["probe-1796824750-hdr2"],"x-probe-purpose":["monthly-reconciliation"]}  | yes |
 | P21 | Q7 | `KV read response carries custom_metadata (no metadata policy)` | present | {"classification":"confidential","owner":"finance-platform","purpose":"monthly-reconciliation"}  | yes |
 | P22 | Q6 | `audit response.data.username in clear (non-HMAC key)` | the username | clear, equal to the issued username  | yes |
 | P22 | Q6 | `audit response.data.password stays HMAC'd` | hmac-sha256:... | hmac-sha256:...  | yes |
 | P22 | Q6 | `audit response.secret.lease_id` | recorded | clear, equal to the lease id  | yes |
 | P23 | Q8 | `connect with the issued credential and query` | 1 | 1  | yes |
-| P23 | Q8 | `jsonlog: connection authorized line` | user, dbname, application_name | {"user":"v-probe-17-ro-N9qeK6hqqtAmcE7cI8T3-1794474497","dbname":"finance","application_name":null,"remote_host":"10.89.27.6","session_id":"6af58203.7b","message":"connection authorized: user=v-probe-17-ro-N9qeK6hqqtAmcE | yes |
-| P23 | Q8 | `jsonlog: disconnection line` | session time | {"session_id":"6af58203.7b","application_name":"noor:probe1794474484","message":"disconnection: session time: 0:00:00.008 user=v-probe-17-ro-N9qeK6hqqtAmcE7cI8T3-1794474497 database=finance host=10.89.27.6 port=55032"}  | yes |
-| P24 | Q8 | `jsonlog: failed login` | FATAL | {"error_severity":"FATAL","state_code":"28P01","message":"password authentication failed for user \"v-probe-17-ro-N9qeK6hqqtAmcE7cI8T3-1794474497\"","application_name":null}  | yes |
+| P23 | Q8 | `jsonlog: connection authorized line` | user, dbname, application_name | {"user":"v-probe-17-ro-QGpCvcESL0Kp3erc4but-1796824764","dbname":"finance","application_name":null,"remote_host":"10.89.25.6","session_id":"6b195ebd.6c1","message":"connection authorized: user=v-probe-17-ro-QGpCvcESL0Kp3 | yes |
+| P23 | Q8 | `jsonlog: disconnection line` | session time | {"session_id":"6b195ebd.6c1","application_name":"noor:probe1796824750","message":"disconnection: session time: 0:00:00.010 user=v-probe-17-ro-QGpCvcESL0Kp3erc4but-1796824764 database=finance host=10.89.25.6 port=40436"}  | yes |
+| P24 | Q8 | `jsonlog: failed login` | FATAL | {"error_severity":"FATAL","state_code":"28P01","message":"password authentication failed for user \"v-probe-17-ro-QGpCvcESL0Kp3erc4but-1796824764\"","application_name":null}  | yes |
 | P25 | Q8 | `revoke the lease while its session is open (REVOKE + DROP ROLE)` | recorded | HTTP 204  | yes |
 | P25 | Q8 | `the open session after the revoke` | recorded | first/1;ERROR:  permission denied for table probe_t;  | yes |
 | P26 | Q9 | `lease lookup after revoke` | invalid lease | HTTP 400: invalid lease  | yes |
-| P26 | Q8 | `a new login with the revoked credential` | refused | psql: error: connection to server at "postgres" (10.89.27.6), port 5432 failed: FATAL:  password authentication failed f  | yes |
+| P26 | Q8 | `a new login with the revoked credential` | refused | psql: error: connection to server at "postgres" (10.89.25.6), port 5432 failed: FATAL:  password authentication failed f  | yes |
 | P27 | Q8 | `revoke with NOLOGIN-only SQL while the session is open` | recorded | HTTP 204  | yes |
 | P27 | Q8 | `the open session after a NOLOGIN revoke` | recorded | first/1;second/1;  | yes |
-| P27 | Q8 | `a new login after a NOLOGIN revoke` | refused | psql: error: connection to server at "postgres" (10.89.27.6), port 5432 failed: FATAL:  role "v-probe-17-ro-keep-oORGZTM  | yes |
+| P27 | Q8 | `a new login after a NOLOGIN revoke` | refused | psql: error: connection to server at "postgres" (10.89.25.6), port 5432 failed: FATAL:  role "v-probe-17-ro-keep-fMVLXCn  | yes |
 | P28 | Q9 | `lease lookup with a token that has only sys/leases/lookup` | 200 with expire_time | HTTP 200  | yes |
 | P29 | Q9 | `lease lookup after the TTL (15 s) passed` | invalid lease | HTTP 400: invalid lease  | yes |
 | P29 | Q9 | `audit entries for the expiry itself (sys/leases paths, 25 s window)` | recorded | 0 (only the probe's own lookup)  | yes |
 | P29 | Q8 | `the expired role in pg_roles` | recorded | 0 role(s)  | yes |
+| P60 | Q10 | `doorman asks for a secret id without X-Vault-Wrap-TTL` | refused | HTTP 403: 1 error occurred: * permission denied  | yes |
+| P61 | Q10 | `doorman asks with X-Vault-Wrap-TTL: 120` | 200, wrap_info only | HTTP 200  | yes |
+| P62 | Q10 | `sys/wrapping/lookup with no token (envelope in the body)` | recorded | HTTP 200  | yes |
+| P62 | Q10 | `sys/wrapping/lookup with the doorman token` | 200, creation_path | HTTP 200  | yes |
+| P62 | Q10 | `sys/wrapping/lookup with the envelope as X-Vault-Token` | recorded | HTTP 200  | yes |
+| P63 | Q10 | `unwrap with the envelope as X-Vault-Token (first)` | 200, secret_id | HTTP 200  | yes |
+| P64 | Q10 | `unwrap the same envelope again` | refused | HTTP 400: wrapping token is not valid or does not exist  | yes |
+| P65 | Q10 | `lookup after the unwrap` | refused | HTTP 400: wrapping token is not valid or does not exist  | yes |
+| P66 | Q10 | `login with the unwrapped secret id` | 200 | HTTP 200  | yes |
+| P66 | Q10 | `login with a secret id bound to 192.0.2.0/24` | refused | HTTP 400: source address "10.89.25.3" unauthorized through CIDR restrictions on the secret ID  | yes |
+| P67 | Q10 | `num_uses=1: first login` | 200 | HTTP 200  | yes |
+| P67 | Q10 | `num_uses=1: second login` | refused | HTTP 400: invalid role or secret ID  | yes |
+| P68 | Q10 | `login with a secret id that never existed` | refused | HTTP 400: invalid role or secret ID  | yes |
+| P69 | Q10 | `auth.client_token of the two unwraps of one envelope` | the same HMAC | hmac-sha256:2384f3b9... / hmac-sha256:2384f3b9...  | yes |
+| P70 | Q10 | `request.data.secret_id of the two num_uses=1 logins` | the same HMAC | hmac-sha256:0c364661... / hmac-sha256:0c364661...  | yes |
+| P70 | Q10 | `request.data.role_id of a successful and a refused login` | the same HMAC | hmac-sha256:a0a84576... / hmac-sha256:a0a84576...  | yes |
+| P71 | Q10 | `a refused login's response entry: error and auth` | recorded | {"error":null,"auth":["policy_results","token_type"],"remote":"10.89.25.3"}  | yes |
+| P71 | Q10 | `the num_uses second login's error vs an unknown secret id` | recorded | invalid credentials / invalid credentials  | yes |
+| P71 | Q10 | `a successful login's response: role_name and metadata` | recorded | {"role":"knock","accessor":"string","entity":"string"}  | yes |
 
 ## Notes
 
 - Licence features: HSM, Performance Replication, DR Replication, MFA, Sentinel, Seal Wrapping, Control Groups, Performance Standby, Namespaces, KMIP, Entropy Augmentation, Transform Secrets Engine, Lease Count Quotas, Key Management Secrets Engine, Automated Snapshots, Key Management Transparent Data Encryption, Secrets Sync, Secrets Import, Oracle Database Secrets Engine, Azure Secrets Engine, SPIFFE Auth Engine, SPIFFE Secrets Engine, OpenLDAP Secrets Engine, PKI External CA Secrets Engine, Okta Auth Engine, Consumption Billing, Agentic IAM.
 - Audited request headers as configured: {"correlation-id":{"hmac":false},"user-agent":{"hmac":false},"x-correlation-id":{"hmac":false},"x-observatory-purpose":{"hmac":false},"x-probe-purpose":{"hmac":false}}.
 - Profile create response keys: ["actor_claim","audiences","authorization_details_claim","clock_skew_leeway","config_id","enabled","issuer_id","jwt_type","local","mount_accessor","no_default_policy","optional_authorization_details","profile_name","public_keys","supported_algorithms","unique_id_claim","use_jwks","user_claim"]; warnings: ["audience at index 0 (\"vault-probe\") is not a valid URI - this is allowed but not recommended per OAuth 2.0 best practices","profile supports only one algorithm family - consider supporting multiple families for flexibility"].
-- Profile read: {"actor_claim":"act.sub","audiences":["vault-probe"],"authorization_details_claim":"authorization_details","clock_skew_leeway":0,"config_id":"6653bf64-5e57-2a9f-6690-80c97915d674","enabled":true,"issuer_id":"https://issuer.probe.example","jwt_type":"access_token","local":false,"mount_accessor":"oauth-resource-server_VkJFB_6653bf64-5e57-2a9f-6690-80c97915d674","no_default_policy":false,"optional_authorization_details":false,"profile_name":"probe-issuer","supported_algorithms":["ES256"],"unique_id_claim":"jti","use_jwks":false,"user_claim":"sub"}.
-- Profile alias read back: {"name":"noor","mount_accessor":"oauth-resource-server_VkJFB_6653bf64-5e57-2a9f-6690-80c97915d674","mount_type":null,"mount_path":null,"metadata":null,"custom_metadata":{}}.
-- mount_accessor alias read back: {"name":"agent:x","mount_accessor":"oauth-resource-server_VkJFB_6653bf64-5e57-2a9f-6690-80c97915d674","mount_type":null}.
-- Register response: {"display_name":"agent-a","id":"b05e841c-1cb7-36e3-2290-37802ebbe5e0"}.
-- Registry read: {"ceiling_policies":["default","default-ceiling","p-ceiling"],"creation_time":"2026-11-12T09:08:07Z","description":"updated by name","display_name":"agent-o","entity_id":"5f65119e-ddef-b386-b656-5ec7aa4d70d7","id":"5672e5ac-1a3f-3a66-6f49-402f100f0c30","last_updated_time":"2026-11-12T09:08:08Z","local":false,"no_default_ceiling_policy":false,"optional_authorization_details":false,"owner":"probe"}.
+- Profile read: {"actor_claim":"act.sub","audiences":["vault-probe"],"authorization_details_claim":"authorization_details","clock_skew_leeway":0,"config_id":"dfda7811-d774-9dce-50ac-a368292d4a2b","enabled":true,"issuer_id":"https://issuer.probe.example","jwt_type":"access_token","local":false,"mount_accessor":"oauth-resource-server_ryFdk_dfda7811-d774-9dce-50ac-a368292d4a2b","no_default_policy":false,"optional_authorization_details":false,"profile_name":"probe-issuer","supported_algorithms":["ES256"],"unique_id_claim":"jti","use_jwks":false,"user_claim":"sub"}.
+- Profile alias read back: {"name":"noor","mount_accessor":"oauth-resource-server_ryFdk_dfda7811-d774-9dce-50ac-a368292d4a2b","mount_type":null,"mount_path":null,"metadata":null,"custom_metadata":{}}.
+- mount_accessor alias read back: {"name":"agent:x","mount_accessor":"oauth-resource-server_ryFdk_dfda7811-d774-9dce-50ac-a368292d4a2b","mount_type":null}.
+- Register response: {"display_name":"agent-a","id":"e9c5bf59-b06f-72df-021c-b61fb0a5d1a4"}.
+- Registry read: {"ceiling_policies":["default","default-ceiling","p-ceiling"],"creation_time":"2026-12-09T13:59:14Z","description":"updated by name","display_name":"agent-o","entity_id":"80b4aa9f-0adb-078f-3ccf-63a6ce5ebbc6","id":"0458ddd3-51b5-4567-f4d2-dc9ccbc28ddc","last_updated_time":"2026-12-09T13:59:14Z","local":false,"no_default_ceiling_policy":false,"optional_authorization_details":false,"owner":"probe"}.
 - Registry read of an unregistered entity: HTTP 400 agent for provided entity id does not exist.
-- OBO response audit entry, auth: {"entity_id":"4a1ce78b-d625-0c66-254c-936f0fb73012","display_name":"JWT Token with Unique Identifier: 6BCB363E-BEE7-419C-9A9A-0FB2A4EEE7D0","accessor":null,"policies":["default","p-human"],"token_policies":["default"],"identity_policies":["p-human"],"policy_results":{"allowed":true,"granting_policies":[{"type":""},{"type":""},{"name":"p-human","namespace_id":"VkJFB","namespace_path":"probe-1794474484/","type":"acl"},{"name":"p-ceiling","namespace_id":"VkJFB","namespace_path":"probe-1794474484/","type":"acl"}]},"metadata":{"actor_entity_id":"5f65119e-ddef-b386-b656-5ec7aa4d70d7","actor_entity_name":"agent-o","jwt_audience_claim":["vault-probe"],"jwt_authorization_details":[{"capabilities":["read"],"path":"kv/data/finance/reconciliation-api","type":"vault:path_access"}],"jwt_issuer":"https://issuer.probe.example","jwt_unique_id":"6BCB363E-BEE7-419C-9A9A-0FB2A4EEE7D0"},"token_type":"ent","actor_entity_id":null,"actor_entity_name":null}.
+- OBO response audit entry, auth: {"entity_id":"a3def12a-3626-dec6-36f3-9878d585d55c","display_name":"JWT Token with Unique Identifier: 745E23CC-6B8A-4477-B63A-2B41B4662B83","accessor":null,"policies":["default","p-human"],"token_policies":["default"],"identity_policies":["p-human"],"policy_results":{"allowed":true,"granting_policies":[{"type":""},{"type":""},{"name":"p-human","namespace_id":"ryFdk","namespace_path":"probe-1796824750/","type":"acl"},{"name":"p-ceiling","namespace_id":"ryFdk","namespace_path":"probe-1796824750/","type":"acl"}]},"metadata":{"actor_entity_id":"80b4aa9f-0adb-078f-3ccf-63a6ce5ebbc6","actor_entity_name":"agent-o","jwt_audience_claim":["vault-probe"],"jwt_authorization_details":[{"capabilities":["read"],"path":"kv/data/finance/reconciliation-api","type":"vault:path_access"}],"jwt_issuer":"https://issuer.probe.example","jwt_unique_id":"745E23CC-6B8A-4477-B63A-2B41B4662B83"},"token_type":"ent","actor_entity_id":null,"actor_entity_name":null}.
 - OBO response audit entry, top-level keys: ["auth","request","response","time","type"]; request keys: ["client_id","client_token","headers","id","mount_accessor","mount_class","mount_point","mount_running_version","mount_type","namespace","operation","path","remote_address","remote_port"].
-- OBO request entry headers: {"user-agent":["curl/8.7.1"],"x-correlation-id":["probe-1794474484-obo"]}.
-- OBO audit JWT-related values: {"auth.authorization_details.0.capabilities.0":"read","auth.authorization_details.0.path":"kv/data/finance/reconciliation-api","auth.authorization_details.0.type":"vault:path_access","auth.metadata.jwt_audience_claim.0":"vault-probe","auth.metadata.jwt_authorization_details.0.capabilities.0":"read","auth.metadata.jwt_authorization_details.0.path":"kv/data/finance/reconciliation-api","auth.metadata.jwt_authorization_details.0.type":"vault:path_access","auth.metadata.jwt_issuer":"https://issuer.probe.example","auth.metadata.jwt_unique_id":"6BCB363E-BEE7-419C-9A9A-0FB2A4EEE7D0"}.
-- Autonomous audit auth: {"entity_id":"7c91c5c4-9a07-deaf-4b35-d67dddb6cd3a","display_name":"JWT Token with Unique Identifier: 54CD2A17-36F9-4C43-8D6D-8AF9F3CF0C7D","accessor":null,"policies":["default","p-agent"],"token_type":"ent"}.
+- OBO request entry headers: {"user-agent":["curl/8.7.1"],"x-correlation-id":["probe-1796824750-obo"]}.
+- OBO audit JWT-related values: {"auth.authorization_details.0.capabilities.0":"read","auth.authorization_details.0.path":"kv/data/finance/reconciliation-api","auth.authorization_details.0.type":"vault:path_access","auth.metadata.jwt_audience_claim.0":"vault-probe","auth.metadata.jwt_authorization_details.0.capabilities.0":"read","auth.metadata.jwt_authorization_details.0.path":"kv/data/finance/reconciliation-api","auth.metadata.jwt_authorization_details.0.type":"vault:path_access","auth.metadata.jwt_issuer":"https://issuer.probe.example","auth.metadata.jwt_unique_id":"745E23CC-6B8A-4477-B63A-2B41B4662B83"}.
+- Autonomous audit auth: {"entity_id":"1faa68f1-b85e-294c-5acd-59e1f7eeb769","display_name":"JWT Token with Unique Identifier: EE402680-5381-4A65-BD77-42442C665B89","accessor":null,"policies":["default","p-agent"],"token_type":"ent"}.
 - Ceiling denial response body: 2 errors occurred: * CEILING_POLICY_DENIED: actor ceiling policy denied permission * permission denied.
 - RAR denial response body: 2 errors occurred: * RAR_NO_MATCH: No valid authorization_details claim found matching this request. * permission denied.
 - Ceiling denial audit auth.policy_results: {"allowed":false}.
-- KV read audit: response.data.metadata = {"created_time":"hmac-sha256:11a53e916e055d03f3e5875ed7ed5fbcf9cf6c0e3d4e2a63acbfcbd7083dce5f","custom_metadata":{"classification":"hmac-sha256:d248da1c71205c1266c5db9dfd47f5b7a8ddaaf88ae8f57544a252b3dbca777c","owner":"hmac-sha256:ad144f2635748424f9300a0876d8955e9acfe13ea6580cc79148e00fccb44eda","purpose":"hmac-sha256:b44b10bf7c7eacd88ad623f3735f94a4937d25429807b1411f02f6aa0b45c057"},"deletion_time":"hmac-sha256:5ffe0d10ea4578eed598a24f95bf991631c5316f23ac6aa72e447ae84edcecc4","destroyed":false,"version":1}; auth.metadata = {"username":"noor"}; remote_address = "10.89.27.3".
-- Database response audit: secret = {"lease_id":"database/creds/ro/OQXViikvggcRzbQrNdr7m6AR.VkJFB"}; lease fields: {"secret":{"lease_id":"database/creds/ro/OQXViikvggcRzbQrNdr7m6AR.VkJFB"},"wrap_info":null}; mount_type = "database"; auth.display_name = "probe-1794474484-auth-userpass-noor".
+- KV read audit: response.data.metadata = {"created_time":"hmac-sha256:e489384179392c6fc2f2ef86aacb2b6864b7538f6f0ebbbf35cca26d71203925","custom_metadata":{"classification":"hmac-sha256:dd51d55f8e954d9dbecfbb5c3c74d7daa85218f13952e6c331a6a7a0f7a2eba7","owner":"hmac-sha256:44baf68ecaeb052e24996ad91d1150431c6b479705b2e36a9ac826be12cb092d","purpose":"hmac-sha256:27bbeb15021ebad5f099f8abd5b826597561b96377d1396ddb2150e39b61deb8"},"deletion_time":"hmac-sha256:7d6d75a0cc731ad3205807888eb94743ac5660a1f4c111d27b32700bce7d5bec","destroyed":false,"version":1}; auth.metadata = {"username":"noor"}; remote_address = "10.89.25.3".
+- Database response audit: secret = {"lease_id":"database/creds/ro/8t3voNRjtjjzplIhrc38weYa.ryFdk"}; lease fields: {"secret":{"lease_id":"database/creds/ro/8t3voNRjtjjzplIhrc38weYa.ryFdk"},"wrap_info":null}; mount_type = "database"; auth.display_name = "probe-1796824750-auth-userpass-noor".
 - jsonlog connection authorized keys: ["backend_type","dbname","error_severity","line_num","message","pid","ps","query_id","remote_host","remote_port","session_id","session_start","timestamp","txid","user","vxid"].
-- pg_roles after the revoke: 0 role(s) named v-probe-17-ro-4IawxGbaeSsvx3fFXExq-1794474502.
-- Lease lookup data: {"expire_time":"2026-11-12T09:18:17.662996081Z","id":"database/creds/ro/OQXViikvggcRzbQrNdr7m6AR.VkJFB","issue_time":"2026-11-12T09:08:17.662995664Z","last_renewal":null,"renewable":true,"ttl":573}.
+- pg_roles after the revoke: 0 role(s) named v-probe-17-ro-VsyCninD4hBfx0qwUCy6-1796824768.
+- Lease lookup data: {"expire_time":"2026-12-09T14:09:24.007835378Z","id":"database/creds/ro/8t3voNRjtjjzplIhrc38weYa.ryFdk","issue_time":"2026-12-09T13:59:24.007835003Z","last_renewal":null,"renewable":true,"ttl":574}.
+- P61 wrap_info.creation_path: auth/probe-approle/role/knock/secret-id; wrap_info has: ["accessor","creation_path","creation_time","token","ttl","wrapped_accessor"].
+- P62 lookup without a token: HTTP 200; data keys: ["creation_path","creation_time","creation_ttl"].
+- P62 lookup with the envelope as its own token: HTTP 200.
+- P69 unwrap request (first): auth keys ["accessor","client_token","policies","policy_results","remaining_uses","token_issue_time","token_policies","token_ttl","token_type"]; response error (second): ; response auth (second): .
+- P69 unwrap response (first) data keys: ["secret_id","secret_id_accessor","secret_id_num_uses","secret_id_ttl"]; request.data: null.

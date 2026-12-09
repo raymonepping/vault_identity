@@ -60,3 +60,33 @@ test('jsonlog: the connect line names the application only in its message', () =
 test('the postgres OS user (healthcheck, schema) is not evidence', () => {
   assert.equal(fromPg(F.pgHealthcheck), null);
 });
+
+// ── The door (prompt 10) ─────────────────────────────────────────────────────
+test('a refused lookup leaves only a request entry: a door fact with the error and the envelope fingerprint', () => {
+  const [e] = F.door.refusedOnly('run-12-00000001', 'd2', '2026-12-09T13:00:01.100Z');
+  const f = fromAudit(e, 'vault-1').facts[0];
+  assert.equal(f.kind, 'vault.request');
+  assert.equal(f.error, 'wrapping token is not valid or does not exist');
+  assert.deepEqual(f.door, { op: 'lookup', token_hmac: F.ENV, role_id_hmac: null, secret_id_hmac: null, reason_hmac: null });
+});
+
+test('a login keeps only the HMACs of role_id and secret_id', () => {
+  const [, resp] = F.door.login('run-11-00000001', 'g1', '2026-12-09T13:00:01.100Z');
+  const f = fromAudit(resp, 'vault-1').facts[0];
+  assert.equal(f.door.op, 'login');
+  assert.equal(f.door.role_id_hmac, F.ROLE_ID);
+  assert.match(f.door.secret_id_hmac, /^hmac-sha256:/);
+  assert.equal(f.auth_metadata.role_name, 'payments-batch');
+});
+
+test('a CIDR refusal: no audit error, the reason only as an HMAC', () => {
+  const [, resp] = F.door.login('run-13-00000001', 'g2', '2026-12-09T13:00:01.100Z', { ok: false, reason: 'hmac-sha256:why' });
+  const f = fromAudit(resp, 'vault-1').facts[0];
+  assert.equal(f.error, null);
+  assert.equal(f.door.reason_hmac, 'hmac-sha256:why');
+});
+
+test('wrapping calls outside a case run are not evidence', () => {
+  const [e] = F.door.refusedOnly('ansible-mailbox', 'd9', '2026-12-09T13:00:01.100Z');
+  assert.equal(fromAudit(e, 'vault-1'), null);
+});

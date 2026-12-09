@@ -34,6 +34,9 @@ test('@shots the observatory', async ({ page }) => {
   await shoot(page, 'investigation-revoked');
   await run(page, 7);
   await shoot(page, 'investigation-denied');
+  await run(page, 12);
+  await expect(page.locator('.chain__link').first()).toContainText('rule R6');
+  await shoot(page, 'investigation-knock');
   for (const id of ['overview', 'cases', 'identities', 'secrets', 'timeline']) {
     await page.goto(`/#/${id}`);
     await page.waitForLoadState('networkidle');

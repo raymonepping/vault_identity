@@ -26,7 +26,16 @@ Index runs it with stdin closed. Measured 2026-11-12: `make down` 8 s,
 `make stage-reset CONFIRM=yes`: every `finance-readonly` lease is revoked
 (the generated roles are dropped), the KV labels go back to
 `config/cases.json`, and the API clears its evidence store and ingests from
-that moment on. Vault's audit files and PostgreSQL's log are never edited.
+that moment on, and the mailbox is topped up. Vault's audit files and
+PostgreSQL's log are never edited.
+
+## The mailbox
+
+Each run of case 9 or 11 to 14 takes one envelope. `make up`, `make
+stage-reset` and `make mailbox` top it up to `VID_ENVELOPES_DOOR`,
+`_STREET` and `_ONCE` (6, 2, 2) and replace expired or opened ones. The
+Cases page shows the level; an empty kind disables its cases with the
+refill hint. `make idempotency` tops it up first, by design.
 
 ## Tokens, keys and passwords
 
@@ -36,7 +45,8 @@ that moment on. Vault's audit files and PostgreSQL's log are never edited.
 | Seal tokens | `.secrets/vault/seal/vault-N` | `make seal-token-status`, `make seal-token-rotate NODE=` |
 | Console token (`obs-console`) | `.secrets/vault/tokens/console` | periodic 24h, the API renews it hourly; `make people` re-mints an invalid one |
 | Noor's password | `.secrets/people/noor` | created once; `make people-copy-password` copies, never prints |
-| The workload's AppRole role id and secret id | `.secrets/approle/payments-batch/` | the secret id lives 30 days; `make people` (every `make up`) re-mints an invalid one |
+| The workload's AppRole role id | `.secrets/approle/payments-batch/role_id` | an identifier, not a credential |
+| The workload's envelopes (wrapped secret ids) | `.secrets/approle/payments-batch/mailbox/` | 8 hours each; `make mailbox` (every `make up`, `make stage-reset`) replaces expired or opened ones |
 | The lab issuer's key pair | `.secrets/issuer/` | created once by `make gen-certs`; the public key is in Vault's profile |
 | PostgreSQL's bootstrap password | `.secrets/data/pg-bootstrap` | used once by Terraform, then rotated away (`make data`) |
 

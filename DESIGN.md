@@ -23,7 +23,8 @@ vault_identity adds or decides on top of it.
 ## Observatory
 
 - **An investigation, not a dashboard.** The memorable element is the
-  **evidence chain**: five panes (Requested, Decided, Issued, Used, Ended),
+  **evidence chain**: five panes (Requested, Decided, Issued, Used, Ended;
+  a workload's chain starts with a sixth, Knocked),
   each with its evidence state and its source, joined by a line whose style
   says how strong the join is: solid green Confirmed, dashed blue
   Correlated, dotted amber Partial, a short red dash Unmatched, dotted grey
@@ -41,6 +42,10 @@ vault_identity adds or decides on top of it.
   it.
 - **Declared and observed are labels.** Application events and labels carry an
   amber "declared" tag; facts from Vault and PostgreSQL say "observed".
+- **The door.** A workload's investigation has an "At the door" card: each
+  knock with its actor, an opened or shut pill, and the HMAC fingerprint
+  (first 8 hex, mono) so two knocks with one envelope match on screen. The
+  Cases page shows the mailbox level in a faint blue note.
 - **Every fact opens its record.** The access story is a numbered sequence;
   each line opens the raw source record in a drawer, exactly as read.
 - **Copy.** Plain verbs, sentence case, no all-caps eyebrows written by hand,
@@ -52,17 +57,18 @@ vault_identity adds or decides on top of it.
 | Page | Route | Shows |
 | --- | --- | --- |
 | Overview | `#/overview` | The guiding question; the four questions of input/01.md (requesters, consumers, active credentials, what deserves a look) |
-| Cases | `#/cases` | The ten cases grouped by how the caller proves who it is; Run sends only the case number |
-| Investigation | `#/run/<id>` | Lanes, the chain, the decision panel, the access story, the raw record drawer; polls every 3 s until settled |
+| Cases | `#/cases` | The cases grouped by how the caller proves who it is, then the door (11 to 14) with the mailbox level; Run sends only the case number |
+| Investigation | `#/run/<id>` | Lanes, the chain, at the door (workload cases), the decision panel, the access story, the raw record drawer; polls every 3 s until settled |
 | Identities | `#/identities` | Entities, their doors (aliases), Agent Registry owner and ceiling, the AppRole role |
 | Secrets | `#/secrets` | KV labels (declared), the database role, every credential issued with its sessions and lease state |
 | Timeline | `#/timeline` | Every fact, newest first, filter by source, cursor paging |
 
 ## Verification
 
-`make test-ui` (Playwright, 24 tests): axe WCAG 2.1 AA with zero violations
+`make test-ui` (Playwright, 28 tests): axe WCAG 2.1 AA with zero violations
 on every page at 1440x900 and 390x844 and on the signed-out form, TLS and
 CSP, no KV value in any bundle or in `/api/cases`, a foreign-origin write and
-a run with parameters refused, and cases 1, 6, 7 and 9 run from the UI with
-the states the brief expects (case 9 waits out its window).
+a run with parameters refused, cases 1, 6, 7 and 9 run from the UI with
+the states the brief expects (case 9 waits out its window), and the door:
+the mailbox level and cases 11, 12 and 13.
 `make screenshots` refreshes `docs/screenshots/`.

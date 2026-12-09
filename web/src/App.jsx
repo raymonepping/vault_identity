@@ -16,7 +16,7 @@ import Timeline from './pages/Timeline.jsx';
 
 export const PAGES = [
   { id: 'overview', label: 'Overview', title: 'Who used the secret?', icon: Telescope, Page: Overview },
-  { id: 'cases', label: 'Cases', title: 'The ten cases', icon: PlayCircle, Page: Cases },
+  { id: 'cases', label: 'Cases', title: 'The cases', icon: PlayCircle, Page: Cases },
   { id: 'run', label: 'Investigation', title: 'Investigation', icon: SearchCheck, Page: Investigation },
   { id: 'identities', label: 'Identities', title: 'Identities', icon: Fingerprint, Page: Identities },
   { id: 'secrets', label: 'Secrets', title: 'Secrets and credentials', icon: KeyRound, Page: Secrets },

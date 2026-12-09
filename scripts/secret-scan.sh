@@ -15,9 +15,10 @@ add_file() { # <label> <file>
   return 0
 }
 [ -s .secrets/vault/vault.hclic ] && values[license]=$(head -c 64 .secrets/vault/vault.hclic)
-# A role-id is an identifier, not a credential (the secret-id is), and
+# A role-id is an identifier, not a credential (the secret-id is, and the
+# envelopes in the mailbox that wrap it), and
 # Terraform owns the AppRole roles, so their role_id sits in state by design.
-for f in .secrets/vault/tokens/* .secrets/vault/seal/* .secrets/people/* .secrets/approle/*/secret_id .secrets/data/pg-bootstrap; do
+for f in .secrets/vault/tokens/* .secrets/vault/seal/* .secrets/people/* .secrets/approle/*/mailbox/* .secrets/data/pg-bootstrap; do
   [[ "$f" == */role-id ]] && continue
   [ -f "$f" ] && add_file "${f#.secrets/}" "$f"
 done

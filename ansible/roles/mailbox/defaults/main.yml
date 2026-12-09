@@ -1,0 +1,11 @@
+mailbox_ns: "{{ vid_cluster_addr }}/v1/{{ vid_namespace }}"
+mailbox_token: "{{ lookup('ansible.builtin.file', vid_tokens_dir + '/ansible-platform') }}"
+mailbox_dir: "{{ vid_root }}/.secrets/approle/payments-batch/mailbox"
+# Where a real envelope comes from: Vault's own wrap_info.creation_path.
+mailbox_creation_path: "auth/approle/role/payments-batch/secret-id"
+# Secret id metadata lands in the workload token's metadata (01: token
+# metadata layer); envelope says which kind of knock it was made for.
+mailbox_metadata:
+  application: payments-batch
+  team: payments
+  environment: lab

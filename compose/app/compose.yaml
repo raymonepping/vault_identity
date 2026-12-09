@@ -54,6 +54,7 @@ services:
       CONSOLE_TOKEN_FILE: /run/secrets/vault/console
       ISSUER_KEY_FILE: /run/secrets/issuer/signing.pem
       APPROLE_DIR: /run/secrets/approle/payments-batch
+      MAILBOX_DIR: /run/secrets/mailbox
       AUDIT_LOGS: vault-1=/audit/vault-1/audit.log,vault-2=/audit/vault-2/audit.log,vault-3=/audit/vault-3/audit.log
       PG_LOG: /pglog/postgresql.json
       EVIDENCE_DB: /data/evidence.db
@@ -65,7 +66,9 @@ services:
       - ../../vault-tls/ca-chain.pem:/etc/vid/ca-chain.pem:ro
       - ../../.secrets/vault/tokens/console:/run/secrets/vault/console:ro      # D14
       - ../../.secrets/issuer/signing.pem:/run/secrets/issuer/signing.pem:ro   # D12
-      - ../../.secrets/approle/payments-batch:/run/secrets/approle/payments-batch:ro  # D11
+      - ../../.secrets/approle/payments-batch:/run/secrets/approle/payments-batch:ro  # D11: the role id
+      # Prompt 10: the API takes (removes) one envelope per knock; Ansible fills it.
+      - ../../.secrets/approle/payments-batch/mailbox:/run/secrets/mailbox
       - vault-1-audit:/audit/vault-1:ro             # evidence, one file per node
       - vault-2-audit:/audit/vault-2:ro
       - vault-3-audit:/audit/vault-3:ro

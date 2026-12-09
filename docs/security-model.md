@@ -18,16 +18,35 @@ enforced by Vault or by the operating system; the API never decides access.
 | The database root password is known only to Vault | `rotate-root` | `make verify` (data section) |
 | Generated database passwords and every session travel over TLS 1.3 | PostgreSQL `ssl=on`, `pg_hba.conf` (`hostssl` only), Vault `sslmode=verify-full`, the API's verified TLS | `make verify` (a plain connection is refused), rehearsal C2 (the session's log line names TLSv1.3) |
 | The API has no door of its own | not published; only nginx (TLS 1.3) reaches it | `make verify` (`podman port vid-api` is empty) |
-| A copied AppRole secret id stops working | `secret_id_ttl` 30 days; `make people` mints a new one | `terraform/vault-platform/auth.tf` |
+| Ansible never holds a payments-batch secret id in the clear | `min_wrapping_ttl` on its secret-id path (`vid-ansible-platform`) | `make boundary` (unwrapped refused, wrapped allowed), probe P60 |
+| An envelope opens once; a second opening is refused and recorded | response wrapping | rehearsal C12, probe P63 to P65, P69 |
+| No secret id is on disk; an envelope is removed when a knock takes it | `ansible/roles/mailbox`, `api/lib/mailbox.js` | `ansible validate`, `make doctor`, rehearsal D1 |
+| A secret id works only from its network, or only once | `cidr_list`, `num_uses` per envelope | rehearsal C13, C14 |
 
 ## The stage-hand shortcut (D11)
 
 One presenter runs every principal from the console. Noor signs in with her
 own password; the agents and the workload act inside the API with their own
-credentials: the lab issuer's key for the agents' JWTs, the AppRole secret
-id for payments-batch. Vault sees four distinct identities, and the console
+credentials: the lab issuer's key for the agents' JWTs, an envelope from the
+mailbox for payments-batch (also opened by "the neighbour" in case 12, a
+labelled stage step). Vault sees four distinct identities, and the console
 labels whose credential made each call. In production each principal runs in
 its own process with its own credential; nothing here suggests otherwise.
+
+## The mailbox (prompt 10)
+
+Ansible (`ansible/roles/mailbox`) keeps wrapped secret ids for
+payments-batch in `.secrets/approle/payments-batch/mailbox/`, one file per
+envelope (0600), holding only the wrapping token. The API mounts that folder
+read-write and removes an envelope when a knock takes it; every other API
+mount is read-only (`make verify`). An envelope lives `VID_ENVELOPE_TTL`
+(8 hours) so a presenter can work through a day: a lab limit, stated once
+here. Production wraps for seconds to minutes and delivers just in time.
+
+Who knocks for the doorman? Ansible holds the envelopes and could open one.
+Wrapping does not prevent that; it makes it visible, because the owner's
+lookup or unwrap then fails (case 12). Securing Ansible's own Vault identity
+is the hard part in production, and out of this lab's scope.
 
 ## The lab's issuer (D12)
 
@@ -62,5 +81,5 @@ statements, because `CREATE ROLE ... PASSWORD` would land in its log.
 
 Corvid Ledger, Noor Haddad, the agents, the ledger rows, the API key
 (`corvid-recon-demo-key-0001`) and the payroll file name are invented.
-Passwords, the issuer key, the secret id and tokens are generated per lab in
+Passwords, the issuer key, the envelopes and tokens are generated per lab in
 `.secrets/` and never committed.

@@ -23,12 +23,19 @@ identifiers (the generated username, the run's correlation id) shows who
 used a credential, and the console says how strong each join is
 (Confirmed, Correlated, Partial, Unmatched, Unknown). Revoking a credential
 drops its role and privileges but does not close a session that is already
-open. Every claim is measured in [docs/capabilities.md](docs/capabilities.md).
+open. At the door: Vault gives Ansible a payments-batch secret id only
+wrapped; an envelope opens once, and a second opening fails in a way the
+audit log ties to the first by HMAC; a secret id bound to a network or to
+one use is refused outside it; a refused knock is recorded with the role's
+fingerprint and nothing is issued. Every claim is measured in
+[docs/capabilities.md](docs/capabilities.md).
 
 **Illustrates only:** Corvid Ledger, its people and its values are invented;
 the lab's own issuer stands in for an enterprise identity provider; one
 presenter runs every principal from the console (the stage-hand shortcut,
-[docs/security-model.md](docs/security-model.md)); one Mac is not production.
+[docs/security-model.md](docs/security-model.md)); an envelope lives for a
+presenting day (8 hours), not the minutes production would use; one Mac is
+not production.
 
 ## The cases
 
@@ -44,6 +51,19 @@ presenter runs every principal from the console (the stage-hand shortcut,
 | 8 | The finance agent asks for credentials with a token scoped to the key | an agent for a person | `RAR_NO_MATCH` |
 | 9 | payments-batch requests credentials and never connects | a workload (AppRole) | allowed, then Unmatched |
 | 10 | A session outlives its revoked credential | an agent as itself | allowed, then revoked |
+
+**Before the secret: who's at the door?** Knock knock. Ansible, the
+doorman, leaves payments-batch wrapped secret ids in a mailbox and is never
+given one unwrapped: Vault refuses it. The workload takes an envelope,
+checks it, opens it and logs in. The Observatory adds a first link to the
+chain, **Knocked**.
+
+| # | Case | Envelope | Vault answers |
+| --- | --- | --- | --- |
+| 11 | Knock knock: payments-batch opens its envelope and gets in | door | allowed, then a credential it uses |
+| 12 | Already opened: the neighbour opened the envelope first | door | the door stays shut; the same envelope HMAC ties the two (R6) |
+| 13 | Right key, wrong street: a secret id bound to another network | street | the door stays shut (CIDR) |
+| 14 | One knock only: a secret id that works once, used twice | once | first login allowed, second refused; the same secret id HMAC (R6) |
 
 The story and the evidence rules: [docs/STORY.md](docs/STORY.md),
 [docs/evidence-model.md](docs/evidence-model.md).
@@ -81,7 +101,8 @@ Lab Index (vault_lab_index) Start button works from nothing.
 make up                # or the Lab Index's Start: everything back, volumes kept
 make down              # or its Stop: every container stops, every volume stays
 make show-ready        # five minutes before a talk: up, fresh stage, verify
-make stage-reset CONFIRM=yes   # after a rehearsal: credentials revoked, evidence store emptied
+make stage-reset CONFIRM=yes   # after a rehearsal: credentials revoked, mailbox full, evidence store emptied
+make mailbox           # top up payments-batch's envelopes (each knock takes one)
 make doctor            # what is wrong, and which command fixes it
 ```
 
@@ -90,11 +111,11 @@ make doctor            # what is wrong, and which command fixes it
 | Command | What it proves |
 | --- | --- |
 | `make verify` | 79 checks: the cluster, the platform, the stage, PostgreSQL (TLS only), the app, the console, the token boundary, drift, idempotency, a secret scan and `make rehearsal` |
-| `make rehearsal` | 56 checks through the console: all ten cases with their chain states, and every way they must fail |
-| `make boundary` | 62 checks: each tool token, Noor, the workload and the console token may do their job and nothing else |
-| `make test-ui` | 24 Playwright tests: cases from the UI, axe WCAG 2.1 AA on every page (desktop and phone), TLS and CSP |
-| `make probe` | 59 cases in a scratch namespace: what Vault 2.2.1 and PostgreSQL 17 actually do |
-| `make test-unit`, `make lint` | unit tests (57) and static checks, no stack needed |
+| `make rehearsal` | 74 checks through the console: all fourteen cases with their chain states, and every way they must fail |
+| `make boundary` | 64 checks: each tool token, Noor, the workload and the console token may do their job and nothing else; Ansible is refused an unwrapped secret id |
+| `make test-ui` | 28 Playwright tests: cases from the UI, axe WCAG 2.1 AA on every page (desktop and phone), TLS and CSP |
+| `make probe` | 78 cases in a scratch namespace: what Vault 2.2.1 and PostgreSQL 17 actually do |
+| `make test-unit`, `make lint` | unit tests (89) and static checks, no stack needed |
 
 ## Ports (127.0.0.1)
 
@@ -118,7 +139,7 @@ TLS 1.3. Every container, compose project and volume carries the prefix
   (namespace `observatory`, auth, mounts, policies, entities and aliases, the
   OAuth profile, the Agent Registry, audit devices).
 - `ansible/`: order and moment (init, tokens, the database, credentials,
-  the stage, validate).
+  the stage, the mailbox, validate).
 - `config/cases.json` (the cases, principals, labels), `config/defaults.conf`.
 - `vault/`: server HCL and bootstrap policies.
 - `api/` (Node 24, one dependency: `pg`), `web/` (React 19 + Vite, Vault

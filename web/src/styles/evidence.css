@@ -31,6 +31,8 @@
 
 /* ── The chain: the console's signature element ───────────── */
 .chain { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 22px; }
+/* A workload's chain starts at the door (prompt 10): six links. */
+.chain:has(> :nth-child(6)) { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 18px; }
 .chain__link {
   position: relative; display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 12px;
   background: var(--vg-bg-elevated); border: 1px solid var(--vg-border-subtle);
@@ -103,11 +105,11 @@
 
 /* ── Responsive ───────────────────────────────────────────── */
 @media (max-width: 1180px) {
-  .chain { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .chain, .chain:has(> :nth-child(6)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .chain__link + .chain__link::before { display: none; }
 }
 @media (max-width: 640px) {
-  .chain { grid-template-columns: 1fr; gap: 10px; }
+  .chain, .chain:has(> :nth-child(6)) { grid-template-columns: 1fr; gap: 10px; }
   .lane__arrow { display: none; }
   .case { grid-template-columns: 26px minmax(0, 1fr); }
   .case .primary-button { grid-column: 2; justify-self: start; }
@@ -121,3 +123,23 @@
 /* A warning (amber): something happened after it should have stopped. */
 .inline-notice.warn { background: var(--vg-pending-bg); color: var(--vg-pending); border-color: color-mix(in srgb, var(--vg-hue-amber) 30%, transparent); }
 .inline-notice.warn .mono { color: inherit; }
+
+/* The door (prompt 10): the mailbox level and the knocks of one run. */
+.mailbox {
+  margin: 0; padding: 8px 12px; border-radius: 10px; font-size: 13px; color: var(--vg-text-primary);
+  background: color-mix(in srgb, var(--vg-hue-blue) 6%, transparent); border: 1px solid color-mix(in srgb, var(--vg-hue-blue) 22%, transparent);
+}
+.door-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.door-attempt {
+  display: grid; grid-template-columns: 76px minmax(0, 1fr) auto auto; gap: 8px 12px; align-items: baseline;
+  padding: 8px 2px; border-bottom: 1px solid var(--vg-border-subtle); font-size: 13px;
+}
+.door-attempt:last-child { border-bottom: none; }
+.door-attempt .when { font-family: var(--font-mono); font-size: 11.5px; color: var(--vg-text-muted); }
+.door-print { font-size: 12px; color: var(--vg-text-secondary); white-space: nowrap; }
+.door-fp { color: var(--vg-text-primary); font-weight: 600; }
+@media (max-width: 640px) {
+  .door-attempt { grid-template-columns: 76px auto; }
+  .door-attempt .what, .door-attempt .door-print { grid-column: 1 / -1; }
+  .door-attempt .vg-pill { grid-row: 1; grid-column: 2; justify-self: start; }
+}

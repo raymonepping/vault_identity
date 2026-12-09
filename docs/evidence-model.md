@@ -26,6 +26,13 @@ simulated, and missing evidence never becomes a match.
 - PostgreSQL's `connection authorized` line has no `application_name` field;
   the collector reads it from the message. The `disconnection` line has it
   (P23).
+- The door (P61 to P71): `sys/wrapping/lookup` and `unwrap` with the
+  envelope as `X-Vault-Token` keep its HMAC in `auth.client_token`; a refused
+  one leaves only a request entry, with the error. An AppRole login keeps
+  `request.data.role_id` and `secret_id` as HMACs. A CIDR refusal has
+  `error: null` and its reason HMAC'd in `response.data.error`. One audit
+  device, one salt: equal HMACs mean equal values, and that is all the lab
+  uses them for.
 
 ## Rules
 
@@ -36,6 +43,20 @@ simulated, and missing evidence never becomes a match.
 | R3 | the run's correlation id in the audit entry, the application event, or `application_name` | Correlated |
 | R4 | `sys/leases/lookup` for the lease id | Confirmed (ended or active) |
 | R5 | no PostgreSQL connection for the username within `VID_CONSUMPTION_WINDOW` (60 s) | Unmatched |
+| R6 | the same audit HMAC (envelope or secret id) in an earlier successful request and a refused one | Correlated |
+| R7 | a login's `role_id` HMAC equals that of an earlier successful login, whose record names the role | names the knocker |
+
+## The door (cases 9, 11 to 14)
+
+A workload's chain has a sixth link in front: **Knocked**. It is Confirmed
+by R1 when the login's request and response pair, Correlated by R6 when a
+refused knock repeats an envelope or secret id that already worked, and
+Partial until the audit entries arrive. A knock refused at the door makes
+the other five links "never got past the door" (not applicable). The
+knocker is named by the run's own successful login, or by R7; otherwise
+the console says nobody gave a name. When the audit keeps the reason as an
+HMAC (case 13), the console shows what the caller was told from the run's
+own record, labelled as such, never as audit evidence.
 
 ## States
 
@@ -65,3 +86,7 @@ declared purpose was approved; this lab has none and says so.
   connected until it disconnects (case 10).
 - A lease issued to a JWT caller ends with the JWT (5 minutes), not the
   role's TTL.
+- A used-up secret id and one that never existed are refused with the same
+  words (`invalid credentials`); only R6 tells them apart (case 14).
+- The audit log does not name who opened an envelope: the actor of each
+  door attempt comes from the run's record of its own steps.

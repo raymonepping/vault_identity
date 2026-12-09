@@ -98,3 +98,75 @@ test("a run's later revoke response does not hide its credential response", () =
   f.push({ id: 950, kind: 'vault.response', at: '2026-11-12T08:00:09Z', correlation_id: F.CORR, data: { path: 'sys/leases/revoke' } });
   assert.equal(secretResponse(f, F.CORR).db_user, F.USER);
 });
+
+// ── The door (prompt 10) ─────────────────────────────────────────────────────
+const workload = { flow: 'workload', secret_kind: 'leased_dynamic' };
+const doorRun = (id) => ({ correlation_id: `run-${id}-00000001`, started_at: '2026-12-09T13:00:00.000Z', steps: [] });
+const at = (s) => `2026-12-09T13:00:0${s}.100Z`;
+const knocked = (inv) => inv.chain.find((l) => l.link === 'knocked');
+
+test('case 11: the login is Confirmed (R1) and the old five links follow', () => {
+  const r = doorRun(11);
+  const inv = investigate({ run: r, kase: workload, facts: facts(...[...F.door.unwrapOk(r.correlation_id, 'u1', at(1)), ...F.door.login(r.correlation_id, 'g1', at(2))].map(audit)), now: T0 });
+  assert.deepEqual(inv.chain.map((l) => l.link), ['knocked', 'requested', 'decided', 'issued', 'used', 'ended']);
+  assert.equal(knocked(inv).state, 'Confirmed');
+  assert.equal(knocked(inv).rule, 'R1');
+  assert.equal(inv.door.knocker.name, 'payments-batch');
+});
+
+test('case 12: the neighbour opened the envelope: Correlated by the same envelope HMAC (R6), nothing past the door', () => {
+  const r = doorRun(12);
+  const inv = investigate({ run: r, kase: workload, facts: facts(...[...F.door.unwrapOk(r.correlation_id, 'u1', at(1)), ...F.door.refusedOnly(r.correlation_id, 'd2', at(2))].map(audit)), now: T0 });
+  assert.equal(knocked(inv).state, 'Correlated');
+  assert.equal(knocked(inv).rule, 'R6');
+  assert.match(knocked(inv).detail, /wrapping token is not valid or does not exist/);
+  for (const l of inv.chain.slice(1)) assert.deepEqual([l.state, l.detail], ['n/a', 'never got past the door']);
+  assert.equal(inv.settled, true);
+  assert.equal(inv.decision.outcome, 'refused-at-door');
+});
+
+test('case 14: the second login with the same secret id: Correlated (R6)', () => {
+  const r = doorRun(14);
+  const f = [...F.door.unwrapOk(r.correlation_id, 'u1', at(1)), ...F.door.login(r.correlation_id, 'g1', at(2)), ...F.door.login(r.correlation_id, 'g2', at(3), { ok: false, error: 'invalid credentials' })];
+  const inv = investigate({ run: r, kase: workload, facts: facts(...f.map(audit)), now: T0 });
+  assert.equal(knocked(inv).state, 'Correlated');
+  assert.equal(knocked(inv).rule, 'R6');
+  assert.equal(inv.door.attempts.length, 3);
+});
+
+test('case 13: a refusal with its reason HMACd: Confirmed (R1), the reason not invented', () => {
+  const r = doorRun(13);
+  const f = [...F.door.unwrapOk(r.correlation_id, 'u1', at(1)), ...F.door.login(r.correlation_id, 'g1', at(2), { ok: false, reason: 'hmac-sha256:why' })];
+  const inv = investigate({ run: r, kase: workload, facts: facts(...f.map(audit)), now: T0 });
+  assert.equal(knocked(inv).state, 'Confirmed');
+  assert.match(knocked(inv).detail, /reason is HMAC'd/);
+  assert.equal(inv.decision.outcome, 'refused-at-door');
+});
+
+test('a refused knock is named only by an earlier successful login with the same role_id HMAC (R7)', () => {
+  const r = doorRun(13);
+  const refused = [...F.door.unwrapOk(r.correlation_id, 'u1', at(1)), ...F.door.login(r.correlation_id, 'g1', at(2), { ok: false, reason: 'hmac-sha256:why' })];
+  const alone = investigate({ run: r, kase: workload, facts: facts(...refused.map(audit)), now: T0 });
+  assert.equal(alone.door.knocker.name, null);
+  const earlier = F.door.login('run-11-00000009', 'g0', '2026-12-09T12:59:00.100Z')[1];
+  const named = investigate({ run: r, kase: workload, facts: facts(...[earlier, ...refused].map(audit)), now: T0 });
+  assert.deepEqual(named.door.knocker, { name: 'payments-batch', rule: 'R7' });
+});
+
+test('no door entries yet: Knocked is Partial and the run is not settled', () => {
+  const inv = investigate({ run: doorRun(12), kase: workload, facts: [], now: T0 });
+  assert.equal(knocked(inv).state, 'Partial');
+  assert.equal(inv.settled, false);
+});
+
+test('a case without a door has no Knocked link', () => {
+  const inv = investigate({ run, kase: db, facts: facts(audit(F.oboDbRequest), audit(F.oboDbResponse)), now: T0 });
+  assert.equal(inv.chain.some((l) => l.link === 'knocked'), false);
+});
+
+test('a knock that never logs in names nobody, and says why', () => {
+  const r = doorRun(12);
+  const inv = investigate({ run: r, kase: workload, facts: facts(...[...F.door.unwrapOk(r.correlation_id, 'u1', at(1)), ...F.door.refusedOnly(r.correlation_id, 'd2', at(2))].map(audit)), now: T0 });
+  assert.deepEqual(inv.door.knocker, { name: null, rule: null, note: 'no login: the knock never said who it was' });
+  assert.match(knocked(inv).detail, /opened at 13:00:01\.100 UTC/);
+});

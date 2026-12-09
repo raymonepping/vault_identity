@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.2.0 (2026-12-09)
+
+- Knock knock: a chapter before the secret. Ansible (the doorman) gets
+  payments-batch's secret ids only wrapped (`min_wrapping_ttl` on its
+  bootstrap policy) and keeps them as envelopes in a mailbox (phase
+  `mailbox`, `make mailbox`); no plain secret id is on disk any more.
+- Cases 11 to 14: a knock that gets in, an envelope opened first by the
+  neighbour, a secret id bound to another network, a secret id that works
+  once. Case 9 now knocks too.
+- Evidence: a sixth link, Knocked, in front of a workload's chain; rule R6
+  (the same audit HMAC in two requests) and R7 (a refused knock named by an
+  earlier login with the same role id HMAC). The console shows each knock
+  with its HMAC fingerprint and the mailbox level.
+- `make probe` 78 (door questions P60 to P71), `make rehearsal` 74,
+  `make verify` 79, `make boundary` 64, `make test-ui` 28, 89 unit tests.
+  Applying the policy change rebuilt the lab from nothing (no root token).
+
 ## 0.1.0 (2026-11-12)
 
 - A seal Vault and a three-node Vault Enterprise 2.2.1 Raft cluster with

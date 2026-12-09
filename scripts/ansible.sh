@@ -37,10 +37,17 @@ jq -n \
   --arg web "https://localhost:$(vid_conf VID_PORT_WEB)" \
   --arg namespace "$(vid_conf VID_NAMESPACE)" \
   --argjson session_idle "$(vid_conf VID_SESSION_IDLE)" \
+  --argjson env_ttl "$(vid_conf VID_ENVELOPE_TTL)" \
+  --argjson env_door "$(vid_conf VID_ENVELOPES_DOOR)" \
+  --argjson env_street "$(vid_conf VID_ENVELOPES_STREET)" \
+  --argjson env_once "$(vid_conf VID_ENVELOPES_ONCE)" \
+  --arg street_cidr "$(vid_conf VID_STREET_CIDR)" \
   '{vid_root: $root, vid_tokens_dir: $tokens, vid_state_dir: $state, vid_ca: $ca,
     vid_seal_addr: $seal, vid_node_addrs: $nodes, vid_cluster_addr: $nodes["vault-1"],
     vid_web_url: $web, vid_namespace: $namespace,
-    vid_session_idle: $session_idle}' >"$BUILD_DIR/ansible-vars.json"
+    vid_session_idle: $session_idle,
+    vid_envelope_ttl: $env_ttl, vid_street_cidr: $street_cidr,
+    vid_envelopes: {door: $env_door, street: $env_street, once: $env_once}}' >"$BUILD_DIR/ansible-vars.json"
 
 # A user-run make root-regen leaves a root token file; bootstrap phases may
 # use it (never revoke it: make root-revoke does) to re-apply a policy change.

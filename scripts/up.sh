@@ -5,8 +5,8 @@
 #   - never built (no cluster init file): run make lab, the whole build;
 #   - otherwise: clock, vault-s up and unsealed, vault-1..3 (Transit
 #     auto-unseal) and a leader, PostgreSQL, the credentials checked (the
-#     AppRole secret id and the console token re-minted only when invalid),
-#     the app; then the one-shot init container goes.
+#     console token re-minted only when invalid), the mailbox of wrapped
+#     secret ids topped up, the app; then the one-shot init container goes.
 # Each step says what it found and what it did ("kept" when nothing had to
 # change). Volumes are never touched. It never asks a question.
 set -euo pipefail
@@ -44,7 +44,12 @@ step data "$( [ "$before" = running ] && echo "kept: postgres running" || echo "
   tail -20 "$BUILD_DIR/up-people.log" >&2
   die "up: the credentials could not be checked (make people)"
 }
-step credentials "$(jq -r 'if .changed_total == 0 then "kept: secret id and console token valid" else "re-minted \(.changed_total) (invalid)" end' "$BUILD_DIR/ansible-stats/people.json")"
+step credentials "$(jq -r 'if .changed_total == 0 then "kept: role id and console token valid" else "re-minted \(.changed_total) (invalid)" end' "$BUILD_DIR/ansible-stats/people.json")"
+"$VID_ROOT/scripts/ansible.sh" mailbox >"$BUILD_DIR/up-mailbox.log" 2>&1 || {
+  tail -20 "$BUILD_DIR/up-mailbox.log" >&2
+  die "up: the mailbox could not be topped up (make mailbox)"
+}
+step mailbox "$(jq -r 'if .changed_total == 0 then "kept: every envelope valid" else "topped up (\(.changed_total) changes)" end' "$BUILD_DIR/ansible-stats/mailbox.json")"
 before=$(was vid-api)
 "$VID_ROOT/scripts/app-up.sh" >"$BUILD_DIR/up-app.log" 2>&1 || {
   cat "$BUILD_DIR/up-app.log" >&2

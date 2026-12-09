@@ -13,5 +13,6 @@ tf      vault-platform
 ansible data
 ansible people
 ansible stage
+ansible mailbox
 make    app-up
 ansible validate

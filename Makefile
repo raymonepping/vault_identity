@@ -26,7 +26,7 @@ endef
 
 .PHONY: help check clock-sync status ps volumes network ports-check compose-config env-init license license-status license-features \
 	gen-certs certs-reissue certs-status trust-root untrust-root \
-	lab phases seal-up seal-init vault-seal seal-tokens vault-up bootstrap data-up data-down vault-platform data people stage app-up validate \
+	lab phases seal-up seal-init vault-seal seal-tokens vault-up bootstrap data-up data-down vault-platform data people stage mailbox app-up validate \
 	unseal vault-down vault-status vault-stepdown vault-login seal-token-status seal-token-rotate root-regen root-revoke \
 	people-copy-password tf-plan-all boundary idempotency drift secret-scan \
 	cases-check stage-reset probe rehearsal show-ready \
@@ -147,11 +147,14 @@ vault-platform: ## (changes state) Phase 8, tf: audit, namespace observatory, au
 data: ## (changes state) Phase 9, ansible: rotate the database root away, schema and synthetic rows
 	$(call run,ansible.sh data)
 
-people: ## (changes state) Phase 10, ansible: Noor's password, the AppRole secret id, the console token
+people: ## (changes state) Phase 10, ansible: Noor's password, the AppRole role id, the console token
 	$(call run,ansible.sh people)
 
 stage: ## (changes state) Phase 11, ansible: the KV values and their custom_metadata labels
 	$(call run,ansible.sh stage)
+
+mailbox: ## (changes state) Phase 11b, ansible: top up the wrapped secret ids (envelopes) of payments-batch
+	$(call run,ansible.sh mailbox)
 
 app-up: ## (changes state) Phase 12, make: api and web (builds if missing)
 	$(call run,app-up.sh)

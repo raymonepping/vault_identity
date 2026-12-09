@@ -32,3 +32,33 @@ test('a human case cannot carry RAR', () => {
   d.cases[0].rar = [];
   assert.match(check(d).join(), /agent cases carry rar/);
 });
+
+test('only the workload takes an envelope', () => {
+  const d = doc();
+  d.cases[0].steps = ['take:door', 'read'];
+  assert.match(check(d).join(), /only a workload knocks/);
+});
+
+test('a workload case knocks before it asks for anything', () => {
+  const d = doc();
+  d.cases.find((c) => c.id === 9).steps = ['creds'];
+  assert.match(check(d).join(), /must start with take/);
+});
+
+test('an unknown envelope kind is refused', () => {
+  const d = doc();
+  d.cases.find((c) => c.id === 11).steps[0] = 'take:chimney';
+  assert.match(check(d).join(), /bad steps/);
+});
+
+test('a knock refused at the door expects no request and no use', () => {
+  const d = doc();
+  d.cases.find((c) => c.id === 13).expect.request = 'Confirmed';
+  assert.match(check(d).join(), /refused at the door has no request/);
+});
+
+test('a workload case names its door state', () => {
+  const d = doc();
+  delete d.cases.find((c) => c.id === 11).expect.door;
+  assert.match(check(d).join(), /expect.door/);
+});

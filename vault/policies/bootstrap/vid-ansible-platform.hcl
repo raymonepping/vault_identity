@@ -1,5 +1,6 @@
 # vid-ansible-platform: Ansible on the cluster (D7). Order and moment: rotate
-# the database root away, Noor's password, the AppRole secret id, the console
+# the database root away, Noor's password, the AppRole secret ids (wrapped
+# envelopes only, prompt 10), the console
 # token, the KV values and their labels, the stage reset, Raft health and
 # snapshots, step-down, and the read-only checks of validate and verify.
 # It may NOT create a mount, write a policy, read a secret value or request
@@ -16,8 +17,14 @@ path "observatory/auth/userpass/users/noor" { capabilities = ["create", "read", 
 
 # ── The workload: AppRole role id and secret ids (runtime) ───────────────────
 path "observatory/auth/approle/role/payments-batch/role-id" { capabilities = ["read"] }
-path "observatory/auth/approle/role/payments-batch/secret-id" { capabilities = ["update", "list"] }
-path "observatory/auth/approle/role/payments-batch/secret-id/lookup" { capabilities = ["update"] }
+# The doorman (prompt 10): Vault answers a secret id request only wrapped, so
+# Ansible holds an envelope, never the secret id (refused without
+# X-Vault-Wrap-TTL; make boundary proves it).
+path "observatory/auth/approle/role/payments-batch/secret-id" {
+  capabilities     = ["update"]
+  min_wrapping_ttl = "1s"
+  max_wrapping_ttl = "24h"
+}
 path "observatory/auth/approle/role/payments-batch/secret-id/destroy" { capabilities = ["update"] }
 path "observatory/auth/approle/role/payments-batch/secret-id-accessor/*" { capabilities = ["update"] }
 path "observatory/auth/approle/login" { capabilities = ["update"] }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/rehearsal.sh (make rehearsal, make api-test): all ten cases through
+# scripts/rehearsal.sh (make rehearsal, make api-test): all fourteen cases through
 # the console (https, the lab CA, signed in as noor on the form's API), each
 # checked against config/cases.json: Vault's answer, the evidence states of
 # the chain, and what the case is about (both principals, the ceiling or RAR
@@ -56,7 +56,7 @@ st=$(jq -n --rawfile p .secrets/people/noor '{username: "noor", password: ($p | 
   curl -sS -o "$WORK/out" -w '%{http_code}' -c "$JAR" --cacert vault-tls/ca-chain.pem -H 'content-type: application/json' --data @- "$BASE/api/session")
 row R0 "noor signs in through the console form's API" "$([ "$st" = 200 ] && echo yes || echo no)" "HTTP $st"
 
-# ── The ten cases ─────────────────────────────────────────────────────────────
+# ── The first ten cases ───────────────────────────────────────────────────────
 declare -A RUN
 RUN[9]=$(run_case 9) # first: its consumption window runs while the others play
 for c in 1 2 3 4 5 6 7 8 10; do RUN[$c]=$(run_case "$c"); done
@@ -120,6 +120,44 @@ expect_jq C9 "an unused credential is Unmatched after the window, worded precise
   ".chain[] | select(.link == \"used\") | .state == \"Unmatched\" and (.detail | test(\"no matching connection observed in this\"))" '.chain[] | select(.link == "used") | .detail'
 expect_jq C9 "the workload is named by its AppRole role" "$WORK/out" '.principals.subject.name == "payments-batch (AppRole)" and .principals.subject.flow == "workload"' '.principals.subject.name'
 
+# ── The door (prompt 10): cases 11 to 14 from the mailbox ────────────────────
+api GET /api/cases >/dev/null
+cp "$WORK/out" "$WORK/box-before.json"
+for c in 11 12 13 14; do RUN[$c]=$(run_case "$c"); done
+for c in 11 12 13 14; do
+  [ -n "${RUN[$c]}" ] || { row "C$c" "case $c ran" no "no run id"; continue; }
+  settle "${RUN[$c]}"
+  f="$WORK/${RUN[$c]}.json"
+  want=$(jq -r --argjson c "$c" '.cases[] | select(.id == $c) | .expect.vault' config/cases.json)
+  door=$(jq -r --argjson c "$c" '.cases[] | select(.id == $c) | .expect.door' config/cases.json)
+  expect_jq "C$c" "case $c: Vault answered $want" "$f" ".decision.outcome == \"$want\"" '.decision.outcome + " " + (.decision.error // "")'
+  expect_jq "C$c" "case $c: knocked $door" "$f" "$(link knocked) == \"$door\"" '.chain[0] | .state + " " + (.rule // "") + ": " + .detail'
+done
+for c in 9 11; do
+  expect_jq "C$c" "case $c: payments-batch logged in, named by its own login (R1)" "$WORK/${RUN[$c]}.json" \
+    '.door.knocker == {name: "payments-batch", rule: "R1"} and ([.door.attempts[].op] | index("login"))' '.door.knocker | tostring'
+done
+f="$WORK/${RUN[11]}.json"
+expect_jq C11 "case 11: the session is Correlated (R2+R3)" "$f" ".chain[] | select(.link == \"used\") | .state == \"Correlated\" and .rule == \"R2+R3\"" "$(link used)"
+f="$WORK/${RUN[12]}.json"
+expect_jq C12 "the neighbour opened it; the visitor's look matches by the envelope HMAC (R6)" "$f" \
+  '.chain[0].rule == "R6" and .door.attempts[0].actor == "the neighbour (stage step)" and .door.attempts[0].ok and (.door.attempts[1].ok | not) and .door.attempts[0].fp == .door.attempts[1].fp' \
+  '.door.attempts | map(.actor + " " + .op + " " + (.fp // "?")) | join(" / ")'
+expect_jq C12 "nothing past the door: every later link n/a" "$f" '[.chain[1:][].state] | all(. == "n/a")' '[.chain[].state] | join(",")'
+f="$WORK/${RUN[13]}.json"
+expect_jq C13 "the caller heard the CIDR reason; the audit keeps it HMAC'd" "$f" \
+  '([.run.steps[] | select(.step == "login") | .vault.errors[]] | any(test("unauthorized through CIDR restrictions"))) and (.chain[0].detail | test("HMAC"))' \
+  '[.run.steps[] | select(.step == "login") | .vault.errors[]] | join(" ")'
+expect_jq C13 "the refused knock is named by an earlier login with the same role_id HMAC (R7)" "$f" '.door.knocker == {name: "payments-batch", rule: "R7"}' '.door.knocker | tostring'
+f="$WORK/${RUN[14]}.json"
+expect_jq C14 "the second login matches the first by the secret id HMAC (R6)" "$f" \
+  '.chain[0].rule == "R6" and ([.door.attempts[] | select(.op == "login")] | .[0].ok and (.[1].ok | not) and .[0].fp == .[1].fp)' \
+  '[.door.attempts[] | select(.op == "login") | (.ok | tostring) + " " + (.fp // "?")] | join(" / ")'
+api GET /api/cases >/dev/null
+read -r d0 s0 o0 < <(jq -r '.mailbox | "\(.door) \(.street) \(.once)"' "$WORK/box-before.json")
+expect_jq D1 "each knock took one envelope of its kind" "$WORK/out" \
+  ".mailbox.door == $((d0 - 2)) and .mailbox.street == $((s0 - 1)) and .mailbox.once == $((o0 - 1))" '.mailbox | tostring'
+
 # ── Refusals ──────────────────────────────────────────────────────────────────
 st=$(curl -sS -o /dev/null -w '%{http_code}' --cacert vault-tls/ca-chain.pem -X POST "$BASE/api/cases/1/run")
 row N1 "a run without a session is refused (401)" "$([ "$st" = 401 ] && echo yes || echo no)" "HTTP $st"
@@ -179,10 +217,16 @@ for r in "${RUN[@]}"; do
 done
 row S1 "no password field and no JWT in any investigation" "$([ "$leak" = 0 ] && echo yes || echo no)" "$leak"
 leak=0
+for r in "${RUN[@]}"; do
+  [ -s "$WORK/$r.json" ] || continue
+  grep -qE '"(secret_id|secret_id_accessor|wrapped_accessor|client_token)"|hvs\.[A-Za-z0-9_-]{20,}' "$WORK/$r.json" && leak=1
+done
+row S4 "no envelope, secret id or token in any investigation" "$([ "$leak" = 0 ] && echo yes || echo no)" "$leak"
+leak=0
 # No grep -q after a pipe under pipefail: capture, then search.
 apilog=$(podman logs --since 30m vid-api 2>&1)
-grep -qE 'eyJ[A-Za-z0-9_-]{10,}\.|password' <<<"$apilog" && leak=1
-row S2 "no JWT and no password in the API log" "$([ "$leak" = 0 ] && echo yes || echo no)" "$leak"
+grep -qE 'eyJ[A-Za-z0-9_-]{10,}\.|password|hvs\.[A-Za-z0-9_-]{20,}|secret_id' <<<"$apilog" && leak=1
+row S2 "no JWT, password, envelope or secret id in the API log" "$([ "$leak" = 0 ] && echo yes || echo no)" "$leak"
 imgcases=$(podman exec vid-api cat /app/config/cases.json)
 while IFS= read -r v; do
   if grep -qF -- "$v" <<<"$imgcases"; then leak=1; fi

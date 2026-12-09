@@ -151,6 +151,17 @@ export function openStore(file = process.env.EVIDENCE_DB || '/data/evidence.db')
           AND json_extract(data, '$.login_entity') = ? ORDER BY at DESC, id DESC LIMIT 1`).get(ms(run.finished_at || Date.now()), resp.data.entity_id);
         if (login) more.push(row(login));
       }
+      // A refused knock (prompt 10): the last earlier successful AppRole login
+      // with the same role_id HMAC, so R7 can name the role.
+      const roleId = own.find((f) => f.data.door?.role_id_hmac)?.data.door.role_id_hmac;
+      const named = own.some((f) => f.kind === 'vault.response' && f.data.door?.op === 'login' && !f.data.error && !f.data.door.reason_hmac);
+      if (roleId && !named) {
+        const seen = db.prepare(`SELECT * FROM fact WHERE kind = 'vault.response' AND at <= ? AND (correlation_id IS NULL OR correlation_id != ?)
+          AND json_extract(data, '$.door.op') = 'login' AND json_extract(data, '$.door.role_id_hmac') = ?
+          AND json_extract(data, '$.error') IS NULL AND json_extract(data, '$.door.reason_hmac') IS NULL
+          ORDER BY at DESC, id DESC LIMIT 1`).get(ms(run.finished_at || Date.now()), run.correlation_id, roleId);
+        if (seen) more.push(row(seen));
+      }
       const seen = new Set();
       return [...own, ...more].filter((f) => !seen.has(f.id) && seen.add(f.id)).sort((a, b) => a.at.localeCompare(b.at) || a.id - b.id);
     },

@@ -32,7 +32,7 @@ export function EvidenceState({ state }) {
   return <span className={`vg-pill vg-pill--${STATE_CLASS[state] || 'manual'}`}>{state}</span>;
 }
 
-const LINK_TEXT = { requested: 'Requested', decided: 'Decided', issued: 'Issued', used: 'Used', ended: 'Ended' };
+const LINK_TEXT = { knocked: 'Knocked', requested: 'Requested', decided: 'Decided', issued: 'Issued', used: 'Used', ended: 'Ended' };
 const SOURCE_TEXT = { 'vault-audit': 'Vault audit', postgres: 'PostgreSQL log', application: 'application', 'vault-lease': 'Vault lease lookup' };
 
 // The chain: five panes, joined by a line that says how strong each join is.

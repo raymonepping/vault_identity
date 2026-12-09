@@ -9,7 +9,7 @@
 //   POST /api/session                 sign in as noor (userpass, D11)
 //   POST /api/session/end             sign out, revoke her token
 //   GET  /api/session                 who is signed in
-//   GET  /api/cases                   the ten cases and their last run
+//   GET  /api/cases                   the cases, their last run, the mailbox level
 //   POST /api/cases/:id/run           run one case (empty body only)
 //   GET  /api/runs/:id                one investigation: chain, principals, decision, story
 //   GET  /api/timeline?before=&kind=  every fact, newest first
@@ -28,6 +28,7 @@ import { createCollector } from './lib/collector.js';
 import { investigate, secretResponse, RULES } from './lib/correlate.js';
 import { createIssuer, IssuerError } from './lib/issuer.js';
 import { createCases, CaseError } from './lib/cases.js';
+import { createMailbox } from './lib/mailbox.js';
 
 const PORT = Number(process.env.PORT || 3000);
 const MAX_BODY = 16 * 1024;
@@ -89,10 +90,12 @@ const doors = () => cached('doors', 60_000, async () => {
 const policyText = (name) => cached(`policy:${name}`, 60_000, async () => (await consoleRead(`sys/policies/acl/${name}`))?.policy ?? null);
 const registry = (name) => cached(`agent:${name}`, 30_000, () => consoleRead(`agent-registry/registration/display-name/${name}`));
 
+const mailbox = createMailbox(process.env.MAILBOX_DIR || '/run/secrets/mailbox');
 const runner = createCases({
   cases, call, ns, consoleToken, issuer, store, entityIdOf,
   newPgClient: (o) => new pg.Client(o),
   approleDir: process.env.APPROLE_DIR || '/run/secrets/approle/payments-batch',
+  mailbox,
 });
 
 // ── helpers ──────────────────────────────────────────────────────────────────
@@ -136,6 +139,8 @@ function whoOf(d, ents) {
   return name(ents, d.entity_id);
 }
 
+// The first 8 hex of an audit HMAC: a fingerprint to compare, never a value.
+const fpOf = (h) => (h ? h.slice(12, 20) : '?');
 const SOURCE_OF = { vault: 'Vault audit', pg: 'PostgreSQL log', app: 'application', lease: 'Vault lease lookup' };
 function storyLine(f, ents) {
   const d = f.data;
@@ -144,12 +149,16 @@ function storyLine(f, ents) {
   let text;
   switch (f.kind) {
     case 'vault.request':
-      if (/login/.test(d.path)) text = `login request on ${d.path}`;
+      if (d.door && d.door.op !== 'login') text = d.error ? `Vault refused a ${d.door.op} of envelope hmac ${fpOf(d.door.token_hmac)}: ${d.error}` : `a caller asked to ${d.door.op === 'unwrap' ? 'open' : 'look at'} envelope hmac ${fpOf(d.door.token_hmac)}`;
+      else if (d.door) text = `a knock on ${d.path}, secret id hmac ${fpOf(d.door.secret_id_hmac)}`;
+      else if (/login/.test(d.path)) text = `login request on ${d.path}`;
       else if (/^sys\/leases\/revoke$/.test(d.path)) text = 'the console (the responder) asked Vault to revoke the lease';
       else text = `${who || 'a caller'} asked ${d.operation} ${d.path}`;
       break;
     case 'vault.response':
-      if (d.login_entity) text = `${name(ents, d.login_entity)} authenticated (${d.path.split('/')[1]})`;
+      if (d.door && d.door.op !== 'login') text = d.error ? `Vault refused: ${d.error}` : d.door.op === 'unwrap' ? `Vault opened envelope hmac ${fpOf(d.door.token_hmac)}` : `Vault described envelope hmac ${fpOf(d.door.token_hmac)}`;
+      else if (d.door && (d.error || d.door.reason_hmac)) text = `Vault kept the door shut: ${d.error || "the reason is HMAC'd in the audit log"}`;
+      else if (d.login_entity) text = `${name(ents, d.login_entity)} authenticated (${d.path.split('/')[1]})`;
       else if (/^sys\/leases\/revoke$/.test(d.path)) text = d.error ? `Vault refused the revoke: ${d.error_code}` : 'Vault revoked the lease';
       else text = d.error ? `Vault denied it: ${d.error_code}` : d.kv_version != null ? `Vault returned version ${d.kv_version}` : f.lease_id ? `Vault issued ${f.db_user} (lease)` : 'Vault answered';
       break;
@@ -230,6 +239,7 @@ const routes = {
     return {
       principals: cases.principals,
       busy: runner.busy(),
+      mailbox: mailbox.counts(), // envelopes left per kind (prompt 10), never a token
       cases: cases.cases.map((c) => ({ ...kaseOf(c.id), last_run: runs.find((r) => r.case_id === c.id) || null })),
     };
   },
