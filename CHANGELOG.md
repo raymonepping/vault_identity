@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `make test-ui`, `test-ui-headed` and `screenshots` install `e2e/` dependencies when
+  `node_modules` is missing or older than the lockfile.
 - `make update` (is there a newer Vault Enterprise build?) and `make
   upgrade VERSION=` (gate, backup, rolling upgrade, re-pin), from
   vault_dance. `make verify` checks the pinned version instead of a fixed
